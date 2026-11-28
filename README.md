@@ -39,7 +39,12 @@ den Kopf bzw. um 90° drehte: Ihr Maß (Varianz der Zeilensummen) ist für eine 
 180°-Drehung identisch, sodass die Entscheidung nur über den Fließkomma-Rundungsfehler fiel.
 Die Orientierung übernimmt nun die OCR-Engine (Document AI); die gerenderten Quellseiten sind
 ohnehin bereits korrekt ausgerichtet. Es gibt entsprechend kein `PREPROCESS_AUTOROTATE`-Flag
-mehr — nur noch `PREPROCESS_DESKEW` (Schieflagenkorrektur) und `PREPROCESS_CONTRAST`.
+mehr.
+
+Lector begradigt auch keine Schieflage mehr (`PREPROCESS_DESKEW` entfällt und wird ignoriert).
+Die frühere Schieflagenkorrektur verdrehte E-Mail-Ausdrucke mit unregelmäßigem Layout (Paperless #1613;
+eine nachgebaute Seite im selben Layout ergab 20,7° statt 0°). Die Eingangswege liefern bereits gerade Seiten. Die sichtbare Ebene im Sandwich-PDF ist das Seitenbild unverändert in Farbe; nur die
+OCR-Eingabe wird per `PREPROCESS_CONTRAST` in Graustufen mit angehobenem Kontrast bereitgestellt.
 
 ## Docker
 

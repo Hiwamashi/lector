@@ -14,8 +14,8 @@ in `PROGRESS.md`.
 
 **Maßgebliche Quellen:** `prd/PROGRESS.md` für den aktuellen Stand, `prd/PRD_Lector.md` für
 die Soll-Architektur. Die unten beschriebene Architektur entspricht dem umgesetzten Code;
-bewusste Abweichungen vom PRD sind in `PROGRESS.md` begründet (u. a. UI-Stack, kein lokales
-Auto-Rotate).
+bewusste Abweichungen vom PRD sind in `PROGRESS.md` begründet (u. a. UI-Stack, keine lokale
+Drehung der Seiten).
 
 ## Was ist Lector?
 
@@ -30,7 +30,7 @@ Lector ist ein lokaler Backend-Service (zusätzlicher Docker-Container im besteh
 - **UI:** serverseitige Jinja2-Templates + offline-CSS + Vanilla-JS (**kein** Node-Buildchain,
   **kein** HTMX/Tailwind zur Laufzeit — bewusste Abweichung vom PRD, siehe `PROGRESS.md`)
 - **Live-Status:** Server-Sent Events (SSE)
-- **Bildvorverarbeitung:** OpenCV + Pillow (Deskew; Kontrast/Graustufen nur für die OCR-Eingabe; Orientierung übernimmt Document AI)
+- **Bildvorverarbeitung:** OpenCV + Pillow (Kontrast/Graustufen nur für die OCR-Eingabe; keine Drehung durch Lector, Orientierung übernimmt Document AI)
 - **PDF-Handling:** pypdf / pikepdf (Split/Merge, eingebettete Dateien) + reportlab (Textlayer)
 - **OCR-Engine:** google-cloud-documentai, hinter einem austauschbaren Adapter-Interface
 - **Watch-Folder:** watchdog
@@ -43,7 +43,7 @@ Lector ist ein lokaler Backend-Service (zusätzlicher Docker-Container im besteh
 - **CPU vs. I/O:** CPU-lastige Schritte (OpenCV-Vorverarbeitung, PDF-Bau) laufen in einem Thread-/Process-Pool, damit das UI responsiv bleibt. Die Document-AI-Aufrufe sind netzwerk-I/O-gebunden.
 - **OCR-Adapter-Interface:** Jeder OCR-Adapter kennt sein eigenes Seitenlimit und chunkt **intern**. Bildvorverarbeitung und Sandwich-PDF-Bau sind engine-**unabhängig** und liegen gemeinsam darüber. Spätere Engines (Cloud Vision, AWS Textract) docken über dasselbe Interface an.
 - **Chunking:** Dokumente werden lokal in Blöcke von ≤ 15 Seiten zerlegt (Online-Limit von Document AI), blockweise verarbeitet und anschließend wieder zu **einem** Gesamt-PDF zusammengeführt — ohne Google-Cloud-Storage-Roundtrip.
-- **Sandwich-PDF:** Seitenbild in Farbe (nur schieflagenkorrigiert) als sichtbare Ebene + unsichtbarer, durchsuchbarer Textlayer aus den OCR-Token-/Bounding-Box-Daten. Kontrast/Graustufen wirken nur auf die OCR-Eingabe.
+- **Sandwich-PDF:** Seitenbild in Farbe (unverändert, ohne Bildaufbereitung) als sichtbare Ebene + unsichtbarer, durchsuchbarer Textlayer aus den OCR-Token-/Bounding-Box-Daten. Kontrast/Graustufen wirken nur auf die OCR-Eingabe.
 
 ### Verarbeitungs-Pipeline (Soll)
 
@@ -74,10 +74,10 @@ Lector ist ein lokaler Backend-Service (zusätzlicher Docker-Container im besteh
 
 Sämtliche Einstellungen laufen über Umgebungsvariablen — keine Config-Dateien für Laufzeitparameter. Wichtige Variablen:
 `OCR_PROVIDER`, `GCP_PROJECT_ID`, `DOCAI_LOCATION` (`eu`), `DOCAI_PROCESSOR_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `WATCH_DIR`, `CONSUME_DIR`, `PROCESSED_DIR`, `ERROR_DIR`, `DB_PATH`, `PROCESSED_RETENTION_DAYS`, `RETRY_DELAY_MINUTES`, `RETRY_MAX`, `CHUNK_SIZE_PAGES`,
-`DOCAI_MAX_PAGES_PER_MINUTE`, `PREPROCESS_DESKEW`, `PREPROCESS_CONTRAST`, `TZ`, `PUID`, `PGID`,
+`DOCAI_MAX_PAGES_PER_MINUTE`, `PREPROCESS_CONTRAST`, `TZ`, `PUID`, `PGID`,
 `AUTH_MODE` (`none` oder `paperless`, Standard `none`), `LECTOR_SECRET_KEY` (Sitzungsgeheimnis, optional), `SESSION_COOKIE_SECURE` (für HTTPS, Standard false), `FORWARDED_ALLOW_IPS` (Proxy-Konfiguration).
 
-Ein `PREPROCESS_AUTOROTATE` gibt es **nicht** (Schritt entfernt, siehe `PROGRESS.md`).
+Ein `PREPROCESS_AUTOROTATE` und ein `PREPROCESS_DESKEW` gibt es **nicht** (Schritte entfernt, siehe `PROGRESS.md`; ein noch gesetztes `PREPROCESS_DESKEW` wird ignoriert).
 Vollständige Liste inkl. der Paperless-/SevDesk-Variablen: `.env.example` und
 `feature-documentation/konfiguration.md`.
 

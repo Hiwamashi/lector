@@ -1,4 +1,4 @@
-"""Sandwich-PDF-Bau: Seitenbild in Farbe (schieflagenkorrigiert) als sichtbare Ebene +
+"""Sandwich-PDF-Bau: Seitenbild in Farbe (unverändert) als sichtbare Ebene +
 unsichtbarer, durchsuchbarer Textlayer aus den OCR-Token (siehe PRD §3.1).
 
 Die OCR-Token liegen in normalisierten Seitenkoordinaten (0..1, Ursprung oben-links). Die

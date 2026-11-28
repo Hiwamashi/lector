@@ -49,8 +49,8 @@ class Settings(BaseSettings):
     # Vorgänge — deren Einträge werden immer entfernt.
     chunk_cache_retention_days: int = Field(default=7, alias="CHUNK_CACHE_RETENTION_DAYS")
 
-    # Vorverarbeitung (Orientierung übernimmt Document AI, kein lokales Auto-Rotate)
-    preprocess_deskew: bool = Field(default=True, alias="PREPROCESS_DESKEW")
+    # Vorverarbeitung: nur Kontrast für die OCR-Eingabe. Lector dreht keine Seiten
+    # (Orientierung übernimmt Document AI); ein alter PREPROCESS_DESKEW wird ignoriert.
     preprocess_contrast: bool = Field(default=True, alias="PREPROCESS_CONTRAST")
 
     # Watch-Folder-Vollständigkeitsprüfung

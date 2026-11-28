@@ -90,15 +90,14 @@ def chunk_fingerprint(file_hash: str, settings: Settings, adapter: OcrAdapter) -
     Laufs — bewusst nicht `doc.file_hash` aus der Datenbank, das seit der Aufnahme veraltet
     sein kann (siehe `_handle_ocr`).
 
-    Bewusst NICHT über die erzeugten Bilder: Dass Rasterung und Schieflagenkorrektur
-    bitgenau reproduzierbar sind, ist nirgends belegt — ein einziges abweichendes Pixel
+    Bewusst NICHT über die erzeugten Bilder: Dass die Rasterung
+    bitgenau reproduzierbar ist, ist nirgends belegt — ein einziges abweichendes Pixel
     würde den Zwischenspeicher dauerhaft ins Leere greifen lassen.
     """
     parts = [
         file_hash,
         str(adapter.page_limit),
         str(settings.chunk_size_pages),
-        str(bool(settings.preprocess_deskew)),
         str(bool(settings.preprocess_contrast)),
         str(PDF_RENDER_DPI),
         adapter.identity,

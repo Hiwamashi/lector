@@ -29,7 +29,6 @@ def _settings(tmp_path, **overrides):
         DB_PATH=str(tmp_path / "data" / "lector.db"),
         CHUNK_SIZE_PAGES="1",
         DOCAI_MAX_PAGES_PER_MINUTE="0",
-        PREPROCESS_DESKEW="false",
         PREPROCESS_CONTRAST="false",
     )
     base.update(overrides)

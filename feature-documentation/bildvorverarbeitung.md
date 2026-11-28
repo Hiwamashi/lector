@@ -12,37 +12,60 @@ Wandelt die Eingangsdatei in eine Liste von PIL-Bildern (eine pro Seite):
 
 ## Vorverarbeitung pro Seite (`preprocess_page`)
 
-Schaltbar über die `PREPROCESS_*`-Flags (PRD §3.1). `preprocess_page` liefert pro Seite ein
-Bildpaar `PreparedPage(visible, ocr)` (`app/preprocessing.py`). Reihenfolge: Deskew → Bildpaar.
+`preprocess_page` liefert pro Seite ein Bildpaar `PreparedPage(visible, ocr)` (`app/preprocessing.py`).
+Lector verändert dabei die Geometrie der Seite nicht: keine Drehung, keine Begradigung.
 
-- **Deskew** (`PREPROCESS_DESKEW`): Schieflagenwinkel über `cv2.minAreaRect` der Textpixel
-  (Otsu-Schwelle). Läuft **einmal** auf dem Farbbild; das Ergebnis gilt für beide Bilder.
-  Hinweis: `np.where` liefert (row, col); `minAreaRect` interpretiert sie als (x, y), daher
-  wird mit **negativem** Winkel zurückgedreht (sonst Korrektur in falsche Richtung — wurde per
-  Test abgesichert).
-- **`visible`** (sichtbare Ebene): das schieflagenkorrigierte Originalbild **in Farbe**. Es geht
-  als sichtbare Ebene in das Sandwich-PDF (`build_sandwich_pdf`).
+- **`visible`** (sichtbare Ebene): das gerenderte Seitenbild **unverändert in Farbe**. Es geht als
+  sichtbare Ebene in das Sandwich-PDF (`build_sandwich_pdf`).
 - **`ocr`** (Eingabe für die Texterkennung): bei `PREPROCESS_CONTRAST` Graustufen + CLAHE
-  (lokaler Kontrastausgleich) auf dem korrigierten Bild. Ohne den Schalter ist `ocr` dasselbe
-  Farbbild wie `visible`. Es geht nur an die OCR-Engine.
+  (lokaler Kontrastausgleich) auf demselben Bild. Ohne den Schalter ist `ocr` dasselbe Farbbild wie
+  `visible`. Es geht nur an die OCR-Engine.
 
 **Warum zwei Bilder:** Kontrastanhebung hilft der Texterkennung, kostet im Archivbild aber die
 Farben (Stempel, Logos, Unterschriften, Textmarker). Das Archivbild soll die Farben des
 Originals behalten; der Kontrast ist für die Maschine gedacht.
 
-**Geometrie:** Beide Bilder stammen aus demselben Drehschritt und haben dieselben Abmessungen.
+**Geometrie:** Beide Bilder stammen aus demselben Eingangsbild und haben dieselben Abmessungen.
 CLAHE ändert nur Pixelwerte, nicht die Geometrie. Der unsichtbare Textlayer aus den
 OCR-Koordinaten liegt daher deckungsgleich über der sichtbaren Ebene.
 
-**Auswirkung auf die Flags:** `PREPROCESS_CONTRAST` wirkt nur auf die OCR-Eingabe.
-`PREPROCESS_DESKEW` wirkt auf beide Bilder. Der Chunk-Fingerabdruck (`chunk_fingerprint`) bleibt
-unverändert, weil die OCR-Eingabe bitgleich zu vorher ist; bewahrte Blockergebnisse bleiben
-gültig.
+**Auswirkung auf die Flags:** `PREPROCESS_CONTRAST` wirkt nur auf die OCR-Eingabe. Der
+Chunk-Fingerabdruck (`chunk_fingerprint`) enthält `PREPROCESS_CONTRAST` weiterhin. Ein
+Schalter für die Schieflagenkorrektur gibt es nicht mehr (siehe unten).
 
 **Speicher:** Bei aktiver Kontrastanpassung liegen pro Seite zwei Bilder im Speicher (Farbe und
 Graustufen). Die Rohseiten werden nach der Aufbereitung in `_handle_ocr` freigegeben.
 
-## Orientierung: kein lokales Auto-Rotate (bewusste Entscheidung)
+## Keine Drehung durch Lector (bewusste Entscheidung)
+
+Lector dreht Seiten nicht. Weder um 90°, 180° oder 270° (Orientierung) noch um einen kleinen Winkel
+(Schieflage). Die Leserichtung bestimmt die OCR-Engine (Document AI). Beide Eingriffe wurden
+entfernt, aus unterschiedlichen Gründen.
+
+### Schieflagenkorrektur (Deskew, entfernt)
+
+Früher schätzte `estimate_skew_angle` den Schieflagewinkel über `cv2.minAreaRect` um alle
+Textpixel (Otsu-Schwelle) und drehte die Seite um diesen Winkel. Der Schätzer scheiterte bei Seiten,
+deren Text keinen rechteckigen Block bildet: Kopfzeilen oben links, ein mittiges Logo und
+eingerückte Kurzzeilen (typisch für E-Mail-Ausdrucke). Eine gedrehte Umrandung ist dort kleiner
+als die gerade, und der Schätzer meldete einen Winkel, den die Seite nicht hatte. Paperless #1613
+(E-Mail-Ausdruck, Seite 1 sichtbar verdreht) ist so entstanden. Eine nachgebaute Seite in diesem
+Layout ergab 20,7°, eine reine Fließtextseite 0°.
+
+Der Schritt brachte im Betrieb keinen Nutzen, weil alle Eingangswege bereits gerade Seiten liefern:
+
+- Profi-Scanner begradigen selbst.
+- Die iOS-App nutzt `VNDocumentCameraViewController` mit Rand- und Perspektivkorrektur.
+- Digital erzeugte PDFs sind gerade.
+
+Folge: Eine Seite, die schief eingeht (z. B. Handyfoto ohne die App), bleibt schief. Document AI
+erkennt leicht schiefen Text zuverlässig, und der Textlayer folgt den Token-Boxen auf dem
+unveränderten Bild. Nur die Optik des Archivbildes leidet.
+
+`PREPROCESS_DESKEW` entfällt. Ein gesetzter Wert wird stillschweigend ignoriert (`Settings` nutzt
+`extra="ignore"`), der Dienst startet normal.
+
+### Orientierung: Auto-Rotate (entfernt)
 
 Früher gab es einen `autorotate()`-Schritt, der aus 0/90/180/270° die Drehung mit der
 stärksten horizontalen Bänderung (Varianz der Zeilensummen) wählte. Dieser Schritt wurde

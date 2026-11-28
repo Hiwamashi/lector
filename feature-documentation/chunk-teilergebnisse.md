@@ -33,13 +33,18 @@ Fortschritt melden (mit Kennzeichen, ob aus dem Zwischenspeicher)
 |---|---|
 | Prüfsumme des Originals | anderer Inhalt → anderes Ergebnis |
 | Blockgröße und Engine-Seitenlimit | andere Blockgrenzen → andere Seiten im Block |
-| `PREPROCESS_DESKEW`, `PREPROCESS_CONTRAST` | andere Bilder → andere Erkennung |
+| `PREPROCESS_CONTRAST` | andere Bilder → andere Erkennung |
 | Renderauflösung | dito |
 | `adapter.identity` | anderer Dienst/andere Konfiguration → anderes Ergebnis |
 
 Passt der Fingerabdruck nicht, wird der Eintrag **nicht** gelesen — und beim nächsten Lauf
 per Upsert überschrieben, statt als Müll liegen zu bleiben. Deshalb steht er *neben* dem
 Primärschlüssel `(document_id, chunk_index)`, nicht darin.
+
+**Einmalige Invalidierung beim Update (Entfernen der Schieflagenkorrektur):** Der Schalter
+`PREPROCESS_DESKEW` ist aus dem Fingerabdruck entfallen. Dadurch ändert sich der Fingerabdruck
+aller Blöcke. Bewahrte Blöcke aus der Zeit vor diesem Update passen danach nicht mehr und werden
+einmalig neu erkannt. Dabei entstehen für deren Seiten erneut Kosten bei Document AI.
 
 **Die Prüfsumme wird pro Lauf neu gebildet**, nicht aus `doc.file_hash` der Datenbank
 übernommen: `_handle_ocr` hasht die Datei, die es gerade von der Platte liest
@@ -58,7 +63,7 @@ künftige Engine (Textract, Cloud Vision) bringt ihre eigene `identity` mit, ohn
 Pipeline etwas über deren Konfiguration wissen muss.
 
 **Bewusst nicht über die erzeugten Bilder.** Ein Schlüssel über die aufbereiteten Seiten wäre
-exakter, setzte aber voraus, dass Rasterung und Schieflagenkorrektur bitgenau reproduzierbar
+exakter, setzte aber voraus, dass Rasterung und Vorverarbeitung bitgenau reproduzierbar
 sind. Das ist im Projekt nirgends belegt. Wäre es auch nur um ein Pixel nicht der Fall,
 griffe der Zwischenspeicher nie — die Funktion liefe mit, ohne je zu wirken.
 

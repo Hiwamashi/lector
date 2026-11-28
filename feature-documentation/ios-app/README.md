@@ -143,7 +143,7 @@ Die Abnahme-Checkliste (`abnahme.md`) deckt folgende Szenarien ab:
 ✓ Einrichtung mit Produktivadresse  
 ✓ Anmeldung mit MFA  
 ✓ Live-Aktualisierung durch Proxy  
-✓ Mehrseitiger Scan (Durchsuchbarkeit, Begradigung)  
+✓ Mehrseitiger Scan (Durchsuchbarkeit, Seite bleibt gerade)  
 ✓ HEIC-Fotos und Mehrfach-Auswahl  
 ✓ Flugmodus + Erneut senden  
 ✓ E-Rechnungen unverändert  
