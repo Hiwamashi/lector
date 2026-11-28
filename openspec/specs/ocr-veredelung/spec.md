@@ -7,26 +7,15 @@ zeigt und den erkannten Text unsichtbar und positionsgetreu darüberlegt.
 
 ## Requirements
 
-### Requirement: Jede Seite wird vor der Texterkennung aufbereitet
+### Requirement: Die Texterkennung erhält eine kontrastverstärkte Fassung der Seite
 
-Der Dienst MUSS jede Seite vor der Texterkennung aufbereiten. Die Aufbereitung umfasst eine
-Schieflagenkorrektur und eine Kontrast-/Graustufenanpassung. Beide Schritte MÜSSEN einzeln
-über `PREPROCESS_DESKEW` bzw. `PREPROCESS_CONTRAST` abschaltbar sein; beide sind standardmäßig
-aktiv.
+Der Dienst MUSS das Bild, das an die Texterkennung geht, in Graustufen mit angehobenem Kontrast
+bereitstellen. Diese Anpassung MUSS über `PREPROCESS_CONTRAST` abschaltbar sein und ist
+standardmäßig aktiv.
 
 Die Kontrast-/Graustufenanpassung MUSS ausschließlich auf das Bild wirken, das an die
-Texterkennung geht. Die Schieflagenkorrektur MUSS genau einmal je Seite ermittelt und
-identisch auf das Bild für die Texterkennung und auf die sichtbare Ebene angewendet werden.
-
-#### Scenario: Schieflagenkorrektur abgeschaltet
-
-- **WHEN** `PREPROCESS_DESKEW` auf falsch steht
-- **THEN** wird die Seite ohne Schieflagenkorrektur an die Texterkennung gegeben
-
-#### Scenario: Seite ohne erkennbaren Text
-
-- **WHEN** eine Seite zu wenige Textpixel für eine Winkelschätzung enthält
-- **THEN** wird sie unverändert weitergereicht statt willkürlich gedreht
+Texterkennung geht. Das Bild für die Texterkennung und die sichtbare Ebene MÜSSEN dieselbe
+Geometrie haben: gleiche Abmessungen, gleiche Lage des Inhalts.
 
 #### Scenario: Kontrastanpassung aktiv
 
@@ -34,21 +23,45 @@ identisch auf das Bild für die Texterkennung und auf die sichtbare Ebene angewe
 - **THEN** erhält die Texterkennung die Seite in Graustufen mit angehobenem Kontrast, und die
   sichtbare Ebene behält die Farben des Originals
 
-#### Scenario: Schieflage auf beiden Bildern gleich
+#### Scenario: Kontrastanpassung abgeschaltet
 
-- **WHEN** eine schief eingescannte Seite verarbeitet wird
-- **THEN** sind das Bild für die Texterkennung und die sichtbare Ebene um denselben Winkel
-  gedreht und haben dieselben Abmessungen
+- **WHEN** `PREPROCESS_CONTRAST` auf falsch steht
+- **THEN** erhält die Texterkennung die Seite unverändert
+
+#### Scenario: Gleiche Geometrie für Erkennung und Ansicht
+
+- **WHEN** eine Seite verarbeitet wird
+- **THEN** haben das Bild für die Texterkennung und die sichtbare Ebene dieselben Abmessungen,
+  und der Inhalt liegt in beiden an derselben Stelle
+
+#### Scenario: Früherer Schalter für die Schieflagenkorrektur gesetzt
+
+- **WHEN** in der Umgebung noch `PREPROCESS_DESKEW` gesetzt ist, gleich mit welchem Wert
+- **THEN** startet der Dienst normal, und der Wert hat keinen Einfluss auf die Verarbeitung
 
 ### Requirement: Die Seitenorientierung wird nicht lokal korrigiert
 
-Der Dienst DARF Seiten nicht selbst um 90°, 180° oder 270° drehen. Die Bestimmung der
-Leserichtung liegt ausschließlich bei der OCR-Engine.
+Der Dienst DARF Seiten nicht selbst drehen, weder um 90°, 180° oder 270° noch um einen kleinen
+Winkel zur Schieflagenkorrektur. Die Bestimmung der Leserichtung liegt ausschließlich bei der
+OCR-Engine. Die Seiten kommen bereits gerade an: Scanner und Erfassungs-App begradigen selbst,
+digital erzeugte PDFs sind gerade.
 
 #### Scenario: Auf dem Kopf stehende Seite
 
 - **WHEN** eine um 180° gedrehte Seite verarbeitet wird
 - **THEN** nimmt der Dienst keine eigene Drehung vor und überlässt die Orientierung der Engine
+
+#### Scenario: Digital erzeugtes PDF mit unregelmäßigem Layout
+
+- **WHEN** ein digital erzeugtes PDF verarbeitet wird, dessen Seite keinen rechteckigen
+  Textblock bildet (z. B. ein E-Mail-Ausdruck mit Kopfzeilen, Logo und eingerückten Kurzzeilen)
+- **THEN** erscheint die Seite im Ergebnis-PDF genauso gerade wie im Eingangsdokument
+
+#### Scenario: Leicht schief eingegangene Seite
+
+- **WHEN** eine Seite mit leichtem Schräglauf eingeht
+- **THEN** wird sie mit diesem Schräglauf übernommen, und der Textlayer liegt dennoch über dem
+  sichtbaren Text
 
 ### Requirement: Alle Seiten laufen durch die Texterkennung
 
@@ -105,8 +118,8 @@ Der Dienst MUSS ein PDF erzeugen, das die Seite als sichtbare Ebene und den erka
 als unsichtbare, an der Fundstelle positionierte Ebene enthält. Der Text MUSS markierbar und
 durchsuchbar sein, ohne das Seitenbild zu überdecken.
 
-Die sichtbare Ebene MUSS die Farben des Eingangsdokuments behalten. An ihr DARF außer der
-Schieflagenkorrektur keine Bildaufbereitung vorgenommen werden.
+Die sichtbare Ebene MUSS die Farben des Eingangsdokuments behalten. An ihr DARF keine
+Bildaufbereitung vorgenommen werden.
 
 #### Scenario: Ergebnis wird in einem PDF-Betrachter geöffnet
 
