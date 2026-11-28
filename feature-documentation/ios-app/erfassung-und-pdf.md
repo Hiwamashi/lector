@@ -201,13 +201,12 @@ Lehnt der Server die Datei ab (z. B. `"accepted": false` mit `"reason": "unsuppo
 
 Das `ErfassungsModell` zeigt dann einen aussagekräftigen Hinweis wie „Dateiformat wird nicht unterstützt".
 
-## Begradigung durch VisionKit und Deskew
+## Begradigung durch VisionKit
 
 Der **Scanner** nutzt `VNDocumentCameraViewController`, das VisionKit-Framework. Dieses führt automatisch Perspektiv-Korrektur durch und richtet schiefe Bilder grad.
 
-**Nach dem Upload** führt Lector noch einmal einen lokalen Deskew-Schritt durch (wenn `PREPROCESS_DESKEW=true`). Ein bereits gerades Bild ändert sich dabei nicht nennenswert — der Deskew-Algorithmus erkennt, dass das Bild schon eben ist, und lässt es unangetastet. Daher ist es sicher, beide aktiv zu lassen.
-
-Im Abnahmetest wird geprüft, dass ein mehrseitiger Scan durchsuchbar ist und die Begradigung unauffällig wirkt.
+**Nach dem Upload** führt Lector keine Drehung und keine Begradigung mehr durch. Die Seite wird so verarbeitet, wie die App sie hochlädt (siehe `feature-documentation/bildvorverarbeitung.md`).
+Im Abnahmetest wird geprüft, dass ein mehrseitiger Scan durchsuchbar ist und die Seite gerade bleibt.
 
 ## Code-Orte
 

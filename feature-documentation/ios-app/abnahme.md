@@ -71,9 +71,9 @@ Veröffentlichung über TestFlight hinaus).
   Ablauf: Scan mit erkennbarem Text (z. B. Betrag, Datum) hochladen → Nach Verarbeitung → Detail öffnen  
   Erwartung: Text ist in der PDF sichtbar und durchsuchbar (mit Strg+F im Browser auffindbar). Kein `OCR_MODE: skip` auf dem Paperless-Container; Dokumentation einhalten.
 
-- [ ] **Begradigung ist unauffällig**  
+- [ ] **Seite bleibt gerade**  
   Ablauf: Scan absichtlich schief aufnehmen (ca. 15° Neigung) → Speichern → Verarbeitung beobachten  
-  Erwartung: Das finale Scan-PDF ist gerade, ohne Qualitätsverlust. Die doppelte Begradigung (VisionKit im Scanner + Lector-Deskew) sollte nicht zu Verzerrungen führen.
+  Erwartung: Das finale Scan-PDF zeigt die Seite so, wie die App sie hochlädt, ohne zusätzliche Drehung durch Lector und ohne Qualitätsverlust. Die Textmarkierung sitzt auf dem Text.
 
 ---
 

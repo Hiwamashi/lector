@@ -51,7 +51,6 @@ def _settings(tmp_path, **overrides):
         ERROR_DIR=str(tmp_path / "error"),
         DB_PATH=str(tmp_path / "data" / "lector.db"),
         RETRY_MAX="3",
-        PREPROCESS_DESKEW="false",
         PREPROCESS_CONTRAST="false",
     )
     base.update(overrides)
@@ -474,7 +473,6 @@ def test_fingerprint_is_stable_for_unchanged_conditions(tmp_path):
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"PREPROCESS_DESKEW": "true"},
         {"PREPROCESS_CONTRAST": "true"},
         {"CHUNK_SIZE_PAGES": "7"},
     ],

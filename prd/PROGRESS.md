@@ -21,7 +21,7 @@
 | Serielle Verarbeitungs-Queue / Worker | ✅ |
 | Format-Erkennung & Routing | ✅ |
 | E-Rechnungs-Bypass (deterministisch) | ✅ |
-| Bildvorverarbeitung (Deskew/Kontrast; Orientierung via Document AI) | ✅ |
+| Bildvorverarbeitung (Kontrast für die OCR-Eingabe; keine Drehung durch Lector, Orientierung via Document AI) | ✅ |
 | OCR-Adapter-Interface | ✅ |
 | Document-AI-Adapter (Region eu) | ✅ |
 | Chunking ≤15 Seiten | ✅ |
@@ -1100,3 +1100,34 @@ Blasse Scans wirken im Archiv blasser als bisher; die Suche hängt am Textlayer,
 - Bereits importierte Dokumente in Paperless bleiben grau. Eine Nachverarbeitung ist nicht vorgesehen.
 
 Doku: `feature-documentation/bildvorverarbeitung.md`, `feature-documentation/sandwich-pdf.md`.
+
+## Bildebene ohne Schieflagenkorrektur (Change `deskew-entfernen`) — in Umsetzung
+
+**Problem:** Die lokale Schieflagenkorrektur (`cv2.minAreaRect` über alle Textpixel) hat gerade Seiten verdreht.
+Paperless #1613, ein E-Mail-Ausdruck, ist auf Seite 1 sichtbar schief. Bei Seiten ohne rechteckigen Textblock
+(Kopfzeilen oben links, mittiges Logo, eingerückte Kurzzeilen) meldete der Schätzer einen Winkel: eine nachgebaute
+Seite im selben Layout ergab 20,7°, eine Fließtextseite 0°.
+
+**Entscheidung:** Lector dreht Seiten nicht mehr, weder um kleine Winkel noch um 90°/180°/270°. Schätzer,
+`PREPROCESS_DESKEW` und deren Tests entfallen. Die Eingangswege (Profi-Scanner, iOS-App mit VisionKit, digitale PDFs)
+liefern bereits gerade Seiten. `visible` ist das gerenderte Seitenbild unverändert in Farbe; `ocr` erhält bei
+`PREPROCESS_CONTRAST` Graustufen + CLAHE. Beide Bilder haben dieselbe Geometrie.
+
+**Bewusste Abweichung vom PRD §3.1:** Die Schieflagenkorrektur entfällt ersatzlos. Die Vorverarbeitung beschränkt
+sich auf die Kontrastanpassung für die OCR-Eingabe.
+
+**Auswirkung:**
+- Ein noch gesetztes `PREPROCESS_DESKEW` wird ignoriert. Der Dienst startet normal.
+- Der Chunk-Fingerabdruck enthält den Deskew-Schalter nicht mehr. Bewahrte Blockergebnisse aus der Zeit vor dem
+  Update werden einmalig nicht wiederverwendet; deren Seiten gehen erneut an Document AI.
+- Schief eingehende Seiten (z. B. Handyfoto ohne App) bleiben schief. Der Textlayer liegt dennoch über dem Text.
+- Bereits an Paperless übergebene, schief gedrehte Dokumente wie #1613 werden nicht nachverarbeitet. Das Original
+  lässt sich erneut einwerfen.
+
+**Offen:**
+- Abnahme auf dem NAS: Image ausrollen, das Original von #1613 aus `processed` erneut einwerfen und in Paperless
+  prüfen, dass Seite 1 gerade ist und die Textmarkierung sitzt. Danach das schiefe Dokument ersetzen.
+- `PREPROCESS_DESKEW` optional aus der NAS-Compose-Datei entfernen.
+
+Doku: `feature-documentation/bildvorverarbeitung.md`, `feature-documentation/sandwich-pdf.md`,
+`feature-documentation/chunk-teilergebnisse.md`, `feature-documentation/konfiguration.md`.

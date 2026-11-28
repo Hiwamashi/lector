@@ -7,9 +7,10 @@ Textlayer aus den OCR-Token (PRD §3.1). reportlab als PDF-Writer.
 
 ## Sichtbare Ebene
 
-- Die sichtbare Ebene ist das **Seitenbild in Farbe, nur schieflagenkorrigiert** (`visible`
-  aus `preprocess_page`, siehe `bildvorverarbeitung.md`). Kontrast und Graustufen wirken nicht
-  auf das Archivbild, nur auf die OCR-Eingabe.
+- Die sichtbare Ebene ist das **Seitenbild in Farbe, unverändert** (`visible` aus
+  `preprocess_page`, siehe `bildvorverarbeitung.md`). An ihr wird keine Bildaufbereitung
+  vorgenommen: keine Drehung, keine Begradigung, kein Kontrast. Kontrast und Graustufen wirken nur
+  auf die OCR-Eingabe.
 - Die Seite wird vor dem Zeichnen nach RGB gewandelt (`image.convert("RGB")`). Ein Graustufen-
   Eingang bleibt grau, wird aber als RGB eingebettet.
 - Die Einbettung bleibt verlustfrei. Farbige Seiten machen das PDF **größer** als die
