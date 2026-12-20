@@ -76,7 +76,7 @@ struct ServerPruefungTests {
 
     @Test("Die Prüfung ruft GET /api/info ohne Schlüssel")
     func anfrage() async throws {
-        let transport = TransportAttrappe { _ in .json(#"{"service":"lector","api_version":1,"auth_mode":"paperless"}"#) }
+        let transport = TransportAttrappe { _ in .json(#"{"service":"lector","api_version":1,"auth_mode":"oidc"}"#) }
         _ = try await ServerPruefung.pruefen(adresse: adresse, transport: transport)
         let anfrage = try #require(await transport.anfragen.first)
         #expect(anfrage.httpMethod == "GET")

@@ -73,7 +73,7 @@ extension URLRequest {
 }
 
 /// Eine frische, eigene Suite je Test, damit die App Group des Geräts unberührt bleibt.
-func testKonfiguration(adresse: String? = "https://lector.example.de", modus: AuthModus = .paperless) -> ServerKonfiguration {
+func testKonfiguration(adresse: String? = "https://lector.example.de", modus: AuthModus = .oidc) -> ServerKonfiguration {
     let konfiguration = ServerKonfiguration(suite: "test.\(UUID().uuidString)")
     if let adresse, let url = URL(string: adresse) { konfiguration.speichern(adresse: url, authModus: modus) }
     return konfiguration

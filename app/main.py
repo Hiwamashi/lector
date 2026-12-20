@@ -16,7 +16,6 @@ from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from enum import Enum
 from pathlib import Path
 from typing import Annotated, BinaryIO
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
@@ -40,7 +39,6 @@ from .api import ApiError, api_error_handler, api_internal_error_handler, api_va
 from .api import router as api_router
 from .auth import (
     AuthMiddleware,
-    LoginThrottle,
     SecurityHeadersMiddleware,
     auth_active,
     safe_next,
@@ -92,7 +90,6 @@ from .oidc_flow import (
     same_secret,
     sign_state_cookie,
 )
-from .paperless import LoginResult, obtain_token
 from .paperless_link import PaperlessLinker
 from .paperless_sync import PaperlessSync, _parse_paperless_date
 from .recovery import _find_in_processed, resolve_stale_processing
@@ -508,9 +505,8 @@ async def lifespan(app: FastAPI):
     if problems:
         _reject_startup(problems)
     warn_auth_proxy_config(settings)
-    # Nur in einem Anmeldemodus (`oidc`, `paperless`) ein Wert (nur dann entsteht `session.key`).
+    # Nur im Anmeldemodus (`oidc`) ein Wert (nur dann entsteht `session.key`).
     app.state.session_secret = load_session_secret(settings)
-    app.state.login_throttle = LoginThrottle()
     # Ein Client je App, damit Discovery und JWKS (1 h) wirken; Tests ersetzen ihn durch einen
     # mit Transport. Zustand der Anmeldung (begonnene App-Anmeldungen, Einmalcodes) nur im RAM.
     app.state.oidc = OidcClient.from_settings(settings) if settings.auth_mode == "oidc" else None
@@ -646,27 +642,19 @@ def _health_status(
 def _login_page(
     request: Request,
     *,
-    username: str = "",
-    next_url: str = "",
     message: str | None = None,
-    kind: str = "alert",
     status_code: int = 200,
     retry_url: str | None = None,
 ) -> HTMLResponse:
-    """Rendert die Anmeldeseite (Status 200, auch bei Fehlern des Formulars). Das Passwort
-    wird nie zurückgegeben, der Nutzername schon. Im Modus `oidc` gibt es kein Formular,
-    nur den Hinweis und den Link zum Neuversuch (`retry_url`, sonst `/login`)."""
+    """Rendert die Anmeldeseite: nur der Hinweis und der Link zum Neuversuch (`retry_url`,
+    sonst `/login`). Ein Formular gibt es nicht, Passwörter nimmt Lector nicht an."""
     settings: Settings = request.app.state.settings
     return templates.TemplateResponse(
         request,
         "login.html",
         {
-            "username": username,
-            "next_url": next_url,
             "message": message,
-            "message_kind": kind,
             "insecure_hint": settings.session_cookie_secure and request.url.scheme == "http",
-            "platform": settings.auth_mode == "oidc",
             "retry_url": retry_url,
         },
         status_code=status_code,
@@ -736,59 +724,6 @@ def _auth_routes_absent() -> Response:
     return Response("Not Found", status_code=404)
 
 
-class _Throttled(Enum):
-    THROTTLED = "throttled"
-
-
-# Ergebnis von `authenticate()`, wenn die Drosselung den Versuch abgewiesen hat (Paperless
-# wurde dann nicht befragt). Eigener Wert statt eines `LoginResult`, weil Paperless nichts
-# geantwortet hat.
-THROTTLED = _Throttled.THROTTLED
-
-
-async def authenticate(
-    request: Request, username: str, password: str, code: str | None
-) -> tuple[LoginResult | _Throttled, str | None]:
-    """Anmeldekern für Anmeldeseite und App-Schnittstelle (ios-app D4).
-
-    Übernimmt Drosselung, Prüfung durch Paperless (`obtain_token`) und Protokollierung und
-    eröffnet bei Erfolg eine neue Sitzung. Liefert ``(Ergebnis, sid)``; die `sid` gibt es nur
-    bei ``LoginResult.OK``. Beide Wege teilen sich damit zwangsläufig eine `LoginThrottle`.
-    Was mit einer mitgebrachten Sitzung geschieht (Rotation des Cookies), entscheidet der
-    Aufrufer — der Kern fasst `request.session` nicht an. Der Aufrufer prüft vorher, dass
-    Nutzername und Passwort nicht leer sind.
-    """
-    settings: Settings = request.app.state.settings
-    repo: Repository = request.app.state.repo
-    throttle: LoginThrottle = request.app.state.login_throttle
-    username = username.strip()
-    ip = request.client.host if request.client else "unbekannt"
-    # Versuch VOR dem await reservieren: laufende Versuche zählen wie Fehlversuche, sonst
-    # ließe sich die Sperre mit parallelen Anfragen umgehen. Je Nutzername läuft höchstens
-    # ein Versuch gleichzeitig.
-    if not throttle.try_begin(ip, username):
-        # Nutzername und IP kommen vom Client: mit %r loggen (kein Zeilenumbruch einschleusbar).
-        log.warning("Anmeldung gebremst: ip=%s nutzer=%r", ip, username)
-        return THROTTLED, None
-
-    failed = False
-    result: LoginResult | None = None
-    try:
-        result = await obtain_token(
-            settings.paperless_url, username, password, (code or "").strip() or None
-        )
-        # Auch die MFA-Aufforderung zählt: sonst wäre sie ein kostenloses Passwort-Orakel.
-        failed = result in (LoginResult.INVALID, LoginResult.MFA_REQUIRED)
-    finally:
-        throttle.finish(ip, username, failed)
-    if result is LoginResult.OK:
-        throttle.record_success(username)
-        return result, repo.create_web_session(username)
-    if result is LoginResult.INVALID:
-        log.warning("Anmeldung fehlgeschlagen: ip=%s nutzer=%r", ip, username)
-    return result, None
-
-
 async def _begin_platform_login(request: Request, settings: Settings, next: str | None):
     """`GET /login` im Modus `oidc` (D3): erst zur öffentlichen Adresse, dann State-Cookie und
     302 zur Plattform; ist sie nicht erreichbar, eine Seite mit eigenem Grund."""
@@ -831,11 +766,7 @@ async def login_form(request: Request, next: str | None = Query(None)):
         return _auth_routes_absent()
     if request.session.get("user"):
         return RedirectResponse("/", status_code=303)
-    settings: Settings = request.app.state.settings
-    if settings.auth_mode == "oidc":
-        return await _begin_platform_login(request, settings, next)
-    target = safe_next(next)
-    return _login_page(request, next_url=target if target != "/" else "")
+    return await _begin_platform_login(request, request.app.state.settings, next)
 
 
 @app.get("/login/callback", response_class=HTMLResponse)
@@ -943,48 +874,6 @@ async def _finish_app_login(
     response = RedirectResponse(f"{APP_REDIRECT}?{urlencode({'code': one_time})}", 302)
     response.headers["Cache-Control"] = "no-store"
     return response
-
-
-@app.post("/login", response_class=HTMLResponse)
-async def login_submit(
-    request: Request,
-    username: Annotated[str, Form()] = "",
-    password: Annotated[str, Form()] = "",
-    code: Annotated[str, Form()] = "",
-    next: Annotated[str, Form()] = "",
-):
-    # Im Modus `oidc` nimmt Lector keine Passwörter an (D3, D10).
-    if request.app.state.settings.auth_mode != "paperless" or not auth_active(request):
-        return _auth_routes_absent()
-    username = username.strip()
-    target = safe_next(next)
-    next_url = target if target != "/" else ""
-
-    def fail(message: str, kind: str = "alert") -> HTMLResponse:
-        return _login_page(
-            request, username=username, next_url=next_url, message=message, kind=kind
-        )
-
-    if not username or not password:
-        return fail("Anmeldung fehlgeschlagen. Bitte Nutzername und Passwort eingeben.")
-    result, sid = await authenticate(request, username, password, code)
-    if result is THROTTLED:
-        return fail("Zu viele Fehlversuche. Bitte in einigen Minuten erneut versuchen.")
-    if result is LoginResult.OK:
-        # Rotation: immer eine neue sid; eine mitgebrachte wird nie übernommen und, falls sie
-        # noch gültig war, serverseitig gelöscht.
-        old_sid = request.session.get("sid")
-        if old_sid:
-            request.app.state.repo.delete_web_session(old_sid)
-        request.session.clear()
-        request.session["sid"] = sid
-        request.session["user"] = username
-        return RedirectResponse(target, status_code=303)
-    if result is LoginResult.MFA_REQUIRED:
-        return fail("Bitte den MFA-Code eingeben.", kind="notice")
-    if result is LoginResult.UNAVAILABLE:
-        return fail("Paperless ist nicht erreichbar. Bitte später erneut versuchen.")
-    return fail("Anmeldung fehlgeschlagen. Bitte Angaben prüfen.")
 
 
 @app.post("/logout")

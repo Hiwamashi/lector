@@ -1150,3 +1150,15 @@ Aufruf über `http://10.51.25.51:8001` leitet auf die öffentliche Adresse; Pass
 `oidc` mit 404. **Rückfall:** Wechsel auf `paperless` und zurück beendet jeweils die Sitzungen (D6).
 
 **Abnahme auf dem iPhone (2026-12-20):** mit Build 0.1.0 (3) durch Sascha bestätigt. Die übrigen Browser-Prüfungen (Safari, Firefox, Upload, Aktion, Konto ohne `admin`) entfallen auf seine Entscheidung. Change archiviert als `2026-12-20-plattform-anmeldung`; Folge-Change `paperless-anmeldung-entfernen` ist angelegt (Proposal).
+
+## Paperless-Anmeldung entfernt (Change `paperless-anmeldung-entfernen`) — umgesetzt, Rollout offen
+
+`AUTH_MODE` kennt nur noch `none` und `oidc`; `paperless` verhindert den Start mit Hinweis auf
+`oidc`. Entfernt: Passwortformular und `POST /login`, `POST /api/v1/login`, `LoginThrottle`, die
+Passwort-Prüfung gegen Paperless (`obtain_token`) und in der App das Anmeldeformular. Übrig
+gebliebene Sitzungen aus der Paperless-Anmeldung löscht der Start. Die Paperless-Integration über
+`PAPERLESS_TOKEN` ist unverändert.
+
+**Stand (2026-12-20):** pytest 1153 grün, `ruff` sauber; iOS LectorTests 160 und AnmeldungUITests 7
+grün, Release-Build ok, Build-Nummer 4 (noch nicht hochgeladen). Review ohne wichtige Befunde.
+Offen: Merge, Rollout in Komodo (Rückfall-Bemerkung entfernen), TestFlight-Upload von Build 4.

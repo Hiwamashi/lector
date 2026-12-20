@@ -166,8 +166,8 @@ class Settings(BaseSettings):
 
     # ---- Zugang zur Oberfläche ----
     # none = offen (LAN-Betrieb wie bisher), oidc = Anmeldung über die Plattform (OpenID
-    # Connect), paperless = Anmeldung mit Paperless-Konto (nur noch für den Übergang).
-    auth_mode: Literal["none", "oidc", "paperless"] = Field(default="none", alias="AUTH_MODE")
+    # Connect). Den früheren Modus `paperless` gibt es nicht mehr (Startabbruch mit Abhilfe).
+    auth_mode: Literal["none", "oidc"] = Field(default="none", alias="AUTH_MODE")
     # Plattform-Anmeldung (nur bei AUTH_MODE=oidc, Pflicht dort). Das Client-Geheimnis
     # kommt aus dem Keeper (`platform/lector-oidc`) und steht nie im Repo.
     oidc_issuer: str = Field(default="", alias="OIDC_ISSUER")
@@ -181,6 +181,20 @@ class Settings(BaseSettings):
     lector_secret_key: str = Field(default="", alias="LECTOR_SECRET_KEY")
     # true = Cookie nur über HTTPS senden (Betrieb hinter TLS-terminierendem Proxy).
     session_cookie_secure: bool = Field(default=False, alias="SESSION_COOKIE_SECURE")
+
+    @field_validator("auth_mode", mode="before")
+    @classmethod
+    def _auth_mode_paperless_entfallen(cls, value: object) -> object:
+        """Ein veralteter Wert `paperless` bricht den Start mit Abhilfe ab, statt still auf
+        einen anderen Modus zu fallen (Change paperless-anmeldung-entfernen, D1). Die
+        Beanstandung läuft über die gemeinsame Fehlersammlung der Startprüfung."""
+        if isinstance(value, str) and value.strip().lower() == "paperless":
+            raise ValueError(
+                "Die Anmeldung über Paperless gibt es nicht mehr. Bitte AUTH_MODE=oidc "
+                "setzen (mit OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET und "
+                "LECTOR_PUBLIC_URL) oder AUTH_MODE=none."
+            )
+        return value
 
     @property
     def oidc_redirect_uri(self) -> str:
@@ -503,13 +517,6 @@ def validate_settings(
 
     # Bedingung hängt an auth_mode: Hatte AUTH_MODE selbst einen Typfehler, steht der
     # hier gelesene Wert nur als Standard ("none") da — dann keine Folgebeanstandung.
-    if "auth_mode" not in unreliable and settings.auth_mode == "paperless":
-        if not settings.paperless_url:
-            problems.append(
-                f"{_env_name('paperless_url')} ist leer "
-                f"(Pflicht bei {_env_name('auth_mode')}=paperless)"
-            )
-
     if "auth_mode" not in unreliable and settings.auth_mode == "oidc":
         modus = f"{_env_name('auth_mode')}=oidc"
         for field_name in (

@@ -22,7 +22,7 @@ Die Aktivierungsregel erlaubt **maximal 20 Dateien** gleichzeitig zu teilen. Wer
 Bevor die Extension etwas hochlädt, prüft sie:
 
 1. **Serveradresse vorhanden:** Wurde die Lector-App beim ersten Start konfiguriert? Liest aus App-Group-`UserDefaults`.
-2. **Im Modus `paperless`: Zusätzlich Schlüssel vorhanden:** Ist die App angemeldet? Liest aus gemeinsamer Keychain-Gruppe.
+2. **In jedem Modus mit Anmeldung (`oidc`): Zusätzlich Schlüssel vorhanden:** Ist die App angemeldet? Liest aus gemeinsamer Keychain-Gruppe.
 
 **Sind diese Bedingungen nicht erfüllt:**
 

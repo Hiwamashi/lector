@@ -5,7 +5,7 @@ import Testing
 @MainActor
 @Suite("Einrichtung der Serveradresse")
 struct EinrichtungsModellTests {
-    private let lector = AttrappenAntwort.json(#"{"service":"lector","api_version":1,"auth_mode":"paperless"}"#)
+    private let lector = AttrappenAntwort.json(#"{"service":"lector","api_version":1,"auth_mode":"oidc"}"#)
 
     @Test("Gültige Adresse: übernommen, gespeichert mit Zugangsmodus")
     func erfolg() async {
@@ -14,7 +14,7 @@ struct EinrichtungsModellTests {
         modell.eingabe = "lector.example.de/"
         #expect(await modell.pruefenUndSpeichern())
         #expect(konfiguration.adresse?.absoluteString == "https://lector.example.de")
-        #expect(konfiguration.authModus == .paperless)
+        #expect(konfiguration.authModus == .oidc)
         #expect(modell.fehlermeldung == nil)
         #expect(modell.eingabe == "https://lector.example.de")
     }
@@ -28,6 +28,18 @@ struct EinrichtungsModellTests {
         modell.eingabe = "lector.example.de"
         #expect(await modell.pruefenUndSpeichern())
         #expect(konfiguration.authModus == .oidc)
+    }
+
+    @Test("Ein Server, der noch paperless meldet, fordert zum Aktualisieren auf und wird nicht gespeichert")
+    func modusPaperless() async {
+        let konfiguration = testKonfiguration(adresse: nil)
+        let modell = EinrichtungsModell(
+            konfiguration: konfiguration,
+            transport: TransportAttrappe { _ in .json(#"{"service":"lector","api_version":1,"auth_mode":"paperless"}"#) })
+        modell.eingabe = "lector.example.de"
+        #expect(await modell.pruefenUndSpeichern() == false)
+        #expect(konfiguration.adresse == nil)
+        #expect(modell.fehlermeldung?.contains("aktualisiere die App") == true)
     }
 
     @Test("Unbekannter Zugangsmodus: nicht gespeichert, Aufforderung zum Aktualisieren statt „Kein Lector gefunden“")
@@ -127,11 +139,11 @@ struct ServerKonfigurationTests {
     @Test("Speichern, neu lesen (Neustart), zurücksetzen")
     func neustart() throws {
         let suite = "test.\(UUID().uuidString)"
-        ServerKonfiguration(suite: suite).speichern(adresse: try #require(URL(string: "https://lector.example.de")), authModus: .paperless)
+        ServerKonfiguration(suite: suite).speichern(adresse: try #require(URL(string: "https://lector.example.de")), authModus: .oidc)
         // Eine neue Instanz auf derselben Suite sieht den Wert, wie die App nach einem Neustart.
         let neu = ServerKonfiguration(suite: suite)
         #expect(neu.adresse?.absoluteString == "https://lector.example.de")
-        #expect(neu.authModus == .paperless)
+        #expect(neu.authModus == .oidc)
         neu.zuruecksetzen()
         #expect(ServerKonfiguration(suite: suite).adresse == nil)
     }

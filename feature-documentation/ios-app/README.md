@@ -14,7 +14,7 @@ Diese Dokumentation beschreibt die iOS-Anwendung „Lector", eine native SwiftUI
 
 | Datei | Inhalt |
 |---|---|
-| [einrichtung-und-anmeldung.md](einrichtung-und-anmeldung.md) | Serveradresse (Normalisierung, `/api/info`, ATS), Anmeldung mit MFA, Zugangsschlüssel in der Keychain, Sitzungszustände, 401-Verhalten vs. Netzwerkfehler, Abmelden, Server wechseln, Modus `none` |
+| [einrichtung-und-anmeldung.md](einrichtung-und-anmeldung.md) | Serveradresse (Normalisierung, `/api/info`, ATS), Anmeldung über die Plattform, Zugangsschlüssel in der Keychain, Sitzungszustände, 401-Verhalten vs. Netzwerkfehler, Abmelden, Server wechseln, Modus `none` |
 | [historie-und-live.md](historie-und-live.md) | `HistorieModell` (Filter, Paging, Duplikatfilter, Generationen), Zähler, Zeitzone, Begriffe; `EreignisStrom` (SSE-Parser, Backoff, Wiederaufbau, `scenePhase`), Detail mit Verlauf, Entscheidungen und 409-Handling |
 | [erfassung-und-pdf.md](erfassung-und-pdf.md) | Menü „Beleg übergeben", Scanner (`VNDocumentCameraViewController`), Fotoauswahl, `ErfassungsModell` (Zustände, Erneut senden, Aufräumen), `PDFErzeuger` (JPEG 0,85, max. 3000 px, EXIF, Alphakanal), Upload-Streaming |
 | [teilen-menue.md](teilen-menue.md) | Share Extension (Aktivierungsregel, max. 20 Dateien), Voraussetzungsprüfung, Formatweiche (PDF/XML/TIFF byte-genau, Bilder zu PDF, Rest abgewiesen), `TeilenModell`, Speicherlimit |
@@ -112,7 +112,7 @@ ios/
 
 - **Anmeldung & Zugang:** `feature-documentation/web-zugang.md`, `feature-documentation/app-schnittstelle.md`
 - **UI-Texte & Begriffe:** `feature-documentation/ui-texte.md` (Zustandsnamen, Ereignistypen)
-- **Server-API:** `/api/info`, `/api/v1/login`, `/api/v1/logout`, `/api/v1/documents`, `/api/v1/documents/{id}`, `/api/v1/upload`, `/events`
+- **Server-API:** `/api/info`, `/api/v1/login/start`, `/api/v1/login/exchange`, `/api/v1/logout`, `/api/v1/documents`, `/api/v1/documents/{id}`, `/api/v1/upload`, `/events`
 
 ---
 
@@ -129,7 +129,6 @@ Siehe `ios/README.md` für:
 
 ## Bekannte Grenzen & Heuristiken
 
-- **MFA-Erkennung:** Die Unterscheidung zwischen „MFA-Code fehlt" und „Code ist falsch" basiert auf dem Antworttext von Paperless (heuristisch, siehe `web-zugang.md`).
 - **Tokenablauf:** Der Token wird nach 90 Tagen ungültig (Server-seitig), die App erneuert ihn nicht automatisch.
 - **Speicherlimit der Extension:** Share Extension darf max. ~120 MB RAM verbrauchen; große PDFs können abgelehnt werden.
 - **Netzwerk-Klassifikation:** 401 vs. Netzwerkfehler — nur 401 löscht den Token.
@@ -141,7 +140,7 @@ Siehe `ios/README.md` für:
 Die Abnahme-Checkliste (`abnahme.md`) deckt folgende Szenarien ab:
 
 ✓ Einrichtung mit Produktivadresse  
-✓ Anmeldung mit MFA  
+✓ Anmeldung über die Plattform  
 ✓ Live-Aktualisierung durch Proxy  
 ✓ Mehrseitiger Scan (Durchsuchbarkeit, Seite bleibt gerade)  
 ✓ HEIC-Fotos und Mehrfach-Auswahl  

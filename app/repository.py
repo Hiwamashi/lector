@@ -820,15 +820,16 @@ class Repository:
             self._conn.commit()
         return deleted
 
-    # ---- Web-Sitzungen (AUTH_MODE=paperless) ----------------------------------
+    # ---- Web-Sitzungen (AUTH_MODE=oidc) ----------------------------------
     # Lösen bewusst keinen Notifier/SSE-Token aus: Sitzungen sind kein UI-Zustand.
 
     def create_web_session(
-        self, username: str, now: datetime | None = None, auth_source: str = "paperless"
+        self, username: str, now: datetime | None = None, auth_source: str = "oidc"
     ) -> str:
         """Legt eine neue Sitzung an und liefert ihre serverseitig erzeugte, zufällige `sid`.
 
-        `auth_source` hält den Anmeldeweg fest (`paperless` | `oidc`, design.md D6)."""
+        `auth_source` hält den Anmeldeweg fest (derzeit nur `oidc`; die Spalte bleibt für künftige
+        Anmeldewege, siehe Change paperless-anmeldung-entfernen D4)."""
         stamp = _ts(now)
         sid = secrets.token_urlsafe(32)
         with self._lock:
@@ -865,7 +866,7 @@ class Repository:
             self._conn.commit()
 
     def get_web_session_source(self, sid: str) -> str | None:
-        """Anmeldeweg (`paperless` | `oidc`) der Sitzung oder `None`, wenn sie unbekannt ist."""
+        """Anmeldeweg (derzeit `oidc`) der Sitzung oder `None`, wenn sie unbekannt ist."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT auth_source FROM web_sessions WHERE id = ?", (sid,)

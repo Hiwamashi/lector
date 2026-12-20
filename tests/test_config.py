@@ -396,11 +396,11 @@ def test_auth_standardwerte():
 def test_auth_felder_lesen_env():
     s = Settings(
         _env_file=None,
-        AUTH_MODE="paperless",
+        AUTH_MODE="oidc",
         LECTOR_SECRET_KEY="geheim",
         SESSION_COOKIE_SECURE="true",
     )
-    assert s.auth_mode == "paperless"
+    assert s.auth_mode == "oidc"
     assert s.lector_secret_key == "geheim"
     assert s.session_cookie_secure is True
 
@@ -430,26 +430,45 @@ def test_ungueltiger_auth_mode_wird_mit_weiterer_beanstandung_gemeinsam_gemeldet
     assert "PAPERLESS_URL" not in meldung
 
 
-def test_validate_settings_paperless_modus_ohne_url_wird_beanstandet(tmp_path):
-    s = _vollstaendige_documentai_settings(tmp_path, AUTH_MODE="paperless", PAPERLESS_URL="")
-    problems = validate_settings(s)
-    assert len(problems) == 1
-    assert "PAPERLESS_URL ist leer" in problems[0]
-    assert "AUTH_MODE=paperless" in problems[0]
+def test_frueherer_modus_paperless_bricht_den_start_mit_abhilfe_ab(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)  # keine .env im Arbeitsverzeichnis
+    monkeypatch.setenv("AUTH_MODE", "paperless")
+    monkeypatch.setenv("OCR_PROVIDER", "documentai")
+    monkeypatch.setenv("GCP_PROJECT_ID", "projekt")
+    monkeypatch.setenv("DOCAI_PROCESSOR_ID", "proc-123")
+    monkeypatch.setenv("DOCAI_LOCATION", "eu")
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+    config.get_settings.cache_clear()
+    try:
+        _settings, problems = config.get_settings_and_problems()
+    finally:
+        config.get_settings.cache_clear()
+
+    meldung = "\n".join(problems)
+    assert "AUTH_MODE hat einen ungültigen Wert" in meldung
+    assert "AUTH_MODE=oidc" in meldung
 
 
-def test_validate_settings_paperless_modus_url_pflicht_auch_ohne_sync(tmp_path):
-    s = _vollstaendige_documentai_settings(
-        tmp_path, AUTH_MODE="paperless", FEATURE_PAPERLESS_SYNC=False, PAPERLESS_URL=""
-    )
-    assert any("PAPERLESS_URL" in p for p in validate_settings(s))
+def test_modus_paperless_ohne_paperless_adresse_beanstandet_auth_mode_nicht_url(
+    monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AUTH_MODE", "paperless")
+    monkeypatch.setenv("PAPERLESS_URL", "")
+    monkeypatch.setenv("OCR_PROVIDER", "documentai")
+    monkeypatch.setenv("GCP_PROJECT_ID", "projekt")
+    monkeypatch.setenv("DOCAI_PROCESSOR_ID", "proc-123")
+    monkeypatch.setenv("DOCAI_LOCATION", "eu")
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+    config.get_settings.cache_clear()
+    try:
+        _settings, problems = config.get_settings_and_problems()
+    finally:
+        config.get_settings.cache_clear()
 
-
-def test_validate_settings_paperless_modus_mit_url_ist_gueltig(tmp_path):
-    s = _vollstaendige_documentai_settings(
-        tmp_path, AUTH_MODE="paperless", PAPERLESS_URL="http://paperless.local"
-    )
-    assert validate_settings(s) == []
+    meldung = "\n".join(problems)
+    assert "AUTH_MODE" in meldung
+    assert "PAPERLESS_URL" not in meldung
 
 
 def test_validate_settings_auth_modus_none_braucht_keine_paperless_url(tmp_path):
@@ -457,14 +476,9 @@ def test_validate_settings_auth_modus_none_braucht_keine_paperless_url(tmp_path)
     assert validate_settings(s) == []
 
 
-def test_validate_settings_ueberspringt_auth_pruefung_bei_unzuverlaessigem_auth_mode(tmp_path):
-    s = _vollstaendige_documentai_settings(tmp_path, AUTH_MODE="paperless", PAPERLESS_URL="")
-    assert validate_settings(s, unzuverlaessige_felder={"auth_mode"}) == []
-
-
 def test_warn_auth_proxy_config_warnt_ohne_forwarded_allow_ips(monkeypatch, caplog):
     monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
-    s = Settings(_env_file=None, AUTH_MODE="paperless")
+    s = Settings(_env_file=None, AUTH_MODE="oidc")
     with caplog.at_level("WARNING", logger="app.config"):
         config.warn_auth_proxy_config(s)
     assert any("FORWARDED_ALLOW_IPS" in r.getMessage() for r in caplog.records)
@@ -473,7 +487,7 @@ def test_warn_auth_proxy_config_warnt_ohne_forwarded_allow_ips(monkeypatch, capl
 
 def test_warn_auth_proxy_config_schweigt_mit_forwarded_allow_ips(monkeypatch, caplog):
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", "172.18.0.0/16")
-    s = Settings(_env_file=None, AUTH_MODE="paperless")
+    s = Settings(_env_file=None, AUTH_MODE="oidc")
     with caplog.at_level("WARNING", logger="app.config"):
         config.warn_auth_proxy_config(s)
     assert caplog.records == []
@@ -482,7 +496,7 @@ def test_warn_auth_proxy_config_schweigt_mit_forwarded_allow_ips(monkeypatch, ca
 @pytest.mark.parametrize("wert", ["", "   ", "\t"])
 def test_warn_auth_proxy_config_warnt_bei_leerem_forwarded_allow_ips(monkeypatch, caplog, wert):
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", wert)
-    s = Settings(_env_file=None, AUTH_MODE="paperless")
+    s = Settings(_env_file=None, AUTH_MODE="oidc")
     with caplog.at_level("WARNING", logger="app.config"):
         config.warn_auth_proxy_config(s)
     assert any("leer" in r.getMessage() for r in caplog.records)
@@ -491,7 +505,7 @@ def test_warn_auth_proxy_config_warnt_bei_leerem_forwarded_allow_ips(monkeypatch
 @pytest.mark.parametrize("wert", ["*", "172.18.0.0/16, *", " * "])
 def test_warn_auth_proxy_config_warnt_bei_stern(monkeypatch, caplog, wert):
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", wert)
-    s = Settings(_env_file=None, AUTH_MODE="paperless")
+    s = Settings(_env_file=None, AUTH_MODE="oidc")
     with caplog.at_level("WARNING", logger="app.config"):
         config.warn_auth_proxy_config(s)
     meldungen = [r.getMessage() for r in caplog.records]
@@ -518,7 +532,7 @@ def test_warn_auth_proxy_config_schweigt_im_modus_none(monkeypatch, caplog):
 def test_load_session_secret_env_gewinnt_und_legt_keine_datei_an(tmp_path):
     s = Settings(
         _env_file=None,
-        AUTH_MODE="paperless",
+        AUTH_MODE="oidc",
         LECTOR_SECRET_KEY="aus-der-env",
         DB_PATH=str(tmp_path / "lector.db"),
     )
@@ -527,7 +541,7 @@ def test_load_session_secret_env_gewinnt_und_legt_keine_datei_an(tmp_path):
 
 
 def test_load_session_secret_erzeugt_datei_und_verwendet_sie_wieder(tmp_path):
-    s = Settings(_env_file=None, AUTH_MODE="paperless", DB_PATH=str(tmp_path / "lector.db"))
+    s = Settings(_env_file=None, AUTH_MODE="oidc", DB_PATH=str(tmp_path / "lector.db"))
     erster = config.load_session_secret(s)
     key_file = tmp_path / "session.key"
 
@@ -539,7 +553,7 @@ def test_load_session_secret_erzeugt_datei_und_verwendet_sie_wieder(tmp_path):
 
 def test_load_session_secret_strippt_whitespace_beim_lesen(tmp_path):
     (tmp_path / "session.key").write_text("vorhanden\n", encoding="utf-8")
-    s = Settings(_env_file=None, AUTH_MODE="paperless", DB_PATH=str(tmp_path / "lector.db"))
+    s = Settings(_env_file=None, AUTH_MODE="oidc", DB_PATH=str(tmp_path / "lector.db"))
     assert config.load_session_secret(s) == "vorhanden"
 
 
@@ -656,11 +670,10 @@ def test_validate_settings_oidc_ohne_paperless_url_ist_gueltig(tmp_path):
 
 
 def test_validate_settings_oidc_angaben_nur_im_modus_oidc_pflicht(tmp_path):
-    for modus in ("none", "paperless"):
-        s = _vollstaendige_documentai_settings(
-            tmp_path, AUTH_MODE=modus, PAPERLESS_URL="http://paperless.local"
-        )
-        assert validate_settings(s) == []
+    s = _vollstaendige_documentai_settings(
+        tmp_path, AUTH_MODE="none", PAPERLESS_URL="http://paperless.local"
+    )
+    assert validate_settings(s) == []
 
 
 def test_validate_settings_ueberspringt_oidc_pruefung_bei_unzuverlaessigem_auth_mode(tmp_path):
@@ -677,7 +690,7 @@ def test_warn_auth_proxy_config_warnt_auch_im_modus_oidc(monkeypatch, caplog):
     assert any("AUTH_MODE=oidc" in r.getMessage() for r in caplog.records)
 
 
-def test_load_session_secret_im_modus_oidc_wie_bei_paperless(tmp_path):
+def test_load_session_secret_im_modus_oidc_legt_datei_an(tmp_path):
     s = Settings(_env_file=None, AUTH_MODE="oidc", DB_PATH=str(tmp_path / "lector.db"))
     secret = config.load_session_secret(s)
     assert secret and (tmp_path / "session.key").read_text(encoding="utf-8") == secret

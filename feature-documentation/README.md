@@ -21,7 +21,7 @@ Original → processed (Erfolg) / error (endgültiger Fehler)
 | [konfiguration.md](konfiguration.md) | `app/config.py` | ENV-Konfiguration |
 | [datenhaltung.md](datenhaltung.md) | `app/db.py`, `app/repository.py`, `app/models.py` | SQLite-Historie |
 | [datei-upload.md](datei-upload.md) | `app/main.py`, `app/fileops.py`, `app/templates/`, `app/api.py` | Web-UI & App-Schnittstellen-Datei-Upload |
-| [web-zugang.md](web-zugang.md) | `app/auth.py`, `app/main.py`, `app/config.py`, `app/paperless.py` | Anmeldung und Zugangsschutz: drei Modi (`none`, `oidc`, `paperless`), Sitzung, Herkunftsprüfung |
+| [web-zugang.md](web-zugang.md) | `app/auth.py`, `app/main.py`, `app/config.py` | Anmeldung und Zugangsschutz: zwei Modi (`none`, `oidc`), Sitzung, Herkunftsprüfung |
 | [plattform-anmeldung.md](plattform-anmeldung.md) | `app/oidc.py`, `app/oidc_flow.py`, `app/main.py`, `app/api.py`, `app/auth.py` | Anmeldung über die KIT-Plattform (OpenID Connect, `AUTH_MODE=oidc`) für Browser und App |
 | [app-schnittstelle.md](app-schnittstelle.md) | `app/api.py`, `app/auth.py`, `app/main.py` | REST-API für iOS-App (Bearer-Token, Vorgänge, Upload, Events) |
 | [watch-folder.md](watch-folder.md) | `app/watcher.py`, `app/worker.py` | Watch-Folder, Queue, Worker |

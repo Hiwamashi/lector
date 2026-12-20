@@ -21,7 +21,7 @@
     </nav>
     {% endblock %}
     <span class="brand-sub">OCR-Veredelung für Paperless</span>
-    {# Nur im Modus `paperless` mit Sitzung; im Modus `none` liefert auth_user() nichts. #}
+    {# Nur im Anmeldemodus mit Sitzung; im Modus `none` liefert auth_user() nichts. #}
     {% set user = auth_user(request) %}
     {% if user %}
     <form class="session-box" method="post" action="/logout">

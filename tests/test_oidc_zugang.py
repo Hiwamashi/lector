@@ -2,7 +2,7 @@
 
 Die Routen der Plattform-Anmeldung (`/login/callback`, `/api/v1/login/start`, `/exchange`)
 testet `test_oidc_login.py`. Hier zählt nur, was die Zugangsprüfung mit ihnen tut: offen
-(also nicht 401) im Modus `oidc`, im Modus `paperless` 404, im Modus `none` 404.
+(also nicht 401) im Modus `oidc`, im Modus `none` 404.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ import pytest
 from fastapi.testclient import TestClient
 from itsdangerous import TimestampSigner
 from test_web import _setup_test_environment
-from test_web_auth import _make_client as _make_paperless_client
 
 import app.config
 import app.main
@@ -206,18 +205,6 @@ def test_start_ohne_erreichbare_plattform(tmp_path, monkeypatch):
         assert c.get("/healthz").status_code == 200
 
 
-def test_paperless_lehnt_die_neuen_pfade_mit_404_ab(tmp_path, monkeypatch):
-    with _make_paperless_client(tmp_path, monkeypatch) as (c, _app, _fake):
-        # Offen, aber ohne Funktion: 404 mit Fehlercode (Spec), nicht 401.
-        assert c.get("/login/callback", headers=HTML, follow_redirects=False).status_code == 404
-        start = c.get("/api/v1/login/start")
-        assert start.status_code == 404
-        assert start.json()["error"]["code"] == "not_found"
-        exchange = c.post("/api/v1/login/exchange", json={})
-        assert exchange.status_code == 404
-        assert exchange.json()["error"]["code"] == "not_found"
-
-
 def test_modus_none_kennt_die_neuen_pfade_nicht(tmp_path, monkeypatch):
     with _make_client(tmp_path, monkeypatch, mode="none") as (c, _app):
         assert c.get("/login/callback").status_code == 404
@@ -239,10 +226,10 @@ def _quellen(db_path) -> dict[str, str]:
 def test_repository_haelt_die_herkunft_fest(tmp_path):
     repo = Repository(tmp_path / "lector.db")
     try:
-        alt = repo.create_web_session("a")  # Standard
-        neu = repo.create_web_session("b", auth_source="oidc")
+        standard = repo.create_web_session("a")  # Standard: `oidc`
+        alt = repo.create_web_session("b", auth_source="paperless")  # Altbestand
+        assert repo.get_web_session_source(standard) == "oidc"
         assert repo.get_web_session_source(alt) == "paperless"
-        assert repo.get_web_session_source(neu) == "oidc"
         assert repo.get_web_session_source("unbekannt") is None
     finally:
         repo.close()
@@ -251,7 +238,7 @@ def test_repository_haelt_die_herkunft_fest(tmp_path):
 def test_delete_web_sessions_not_from(tmp_path):
     repo = Repository(tmp_path / "lector.db")
     try:
-        repo.create_web_session("p1")
+        repo.create_web_session("p1", auth_source="paperless")
         repo.create_web_session("p2", auth_source="paperless")
         o1 = repo.create_web_session("o1", auth_source="oidc")
         assert repo.delete_web_sessions_not_from("oidc") == 2
@@ -289,32 +276,29 @@ def test_migration_einer_bestehenden_datenbank_setzt_paperless(tmp_path):
         conn.close()
 
 
-def test_wechsel_des_anmeldemodus_und_rueckfall(tmp_path, monkeypatch):
+def test_wechsel_des_anmeldemodus(tmp_path, monkeypatch):
+    """Eine Sitzung der früheren Herkunft `paperless` (Altbestand) ist nach dem Start mit
+    `oidc` gelöscht, ihr Zugangsschlüssel liefert 401; `oidc`-Sitzungen überstehen Neustarts."""
     db_path = tmp_path / "data" / "lector.db"
 
     def sitzung_anlegen(application, quelle):
         return application.state.repo.create_web_session("sascha", auth_source=quelle)
 
-    # 1. Betrieb mit paperless: eine Sitzung dieser Herkunft.
-    with _make_client(tmp_path, monkeypatch, mode="paperless") as (c, application):
-        sid_paperless = sitzung_anlegen(application, "paperless")
-        assert c.get("/auth/status", headers=_cookie(sid_paperless)).status_code == 204
+    with _make_client(tmp_path, monkeypatch, mode="oidc") as (_c, application):
+        sid_alt = sitzung_anlegen(application, "paperless")
+        schluessel_alt = sign_app_token(GEHEIMNIS, sid_alt)
 
-    # 2. Wechsel auf oidc: die Paperless-Sitzung ist weg, eine oidc-Sitzung funktioniert.
     with _make_client(tmp_path, monkeypatch, mode="oidc") as (c, application):
-        assert c.get("/auth/status", headers=_cookie(sid_paperless)).status_code == 401
         assert _quellen(db_path) == {}
+        assert c.get("/auth/status", headers=_cookie(sid_alt)).status_code == 401
+        bearer = {"Authorization": f"Bearer {schluessel_alt}"}
+        assert c.get("/api/v1/documents", headers=bearer).status_code == 401
         sid_oidc = sitzung_anlegen(application, "oidc")
         assert c.get("/auth/status", headers=_cookie(sid_oidc)).status_code == 204
 
     # Neustart im selben Modus: die Sitzung bleibt.
     with _make_client(tmp_path, monkeypatch, mode="oidc") as (c, _application):
         assert c.get("/auth/status", headers=_cookie(sid_oidc)).status_code == 204
-
-    # 3. Rückfall auf paperless: die oidc-Sitzung ist ungültig.
-    with _make_client(tmp_path, monkeypatch, mode="paperless") as (c, _application):
-        assert c.get("/auth/status", headers=_cookie(sid_oidc)).status_code == 401
-        assert _quellen(db_path) == {}
 
 
 def test_modus_none_loescht_beim_start_alle_sitzungen(tmp_path, monkeypatch):
@@ -325,18 +309,6 @@ def test_modus_none_loescht_beim_start_alle_sitzungen(tmp_path, monkeypatch):
         assert len(_quellen(db_path)) == 2
     with _make_client(tmp_path, monkeypatch, mode="none") as (_c, _application):
         assert _quellen(db_path) == {}
-
-
-def test_anmeldung_ueber_paperless_schreibt_herkunft_paperless(tmp_path, monkeypatch):
-    with _make_paperless_client(tmp_path, monkeypatch) as (c, application, _fake):
-        resp = c.post(
-            "/login",
-            data={"username": "sascha", "password": "pw"},
-            headers=EIGENE_HERKUNFT,
-            follow_redirects=False,
-        )
-        assert resp.status_code == 303
-        assert _quellen(application.state.settings.db_path) == {"sascha": "paperless"}
 
 
 def test_zeitstempelformat_der_sitzung_unveraendert(tmp_path):

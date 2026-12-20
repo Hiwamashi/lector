@@ -26,6 +26,13 @@ Die App ist im Alltag im Einsatz; auftretende Fehler werden gemeldet und dann be
 Checkliste bleibt als Referenz für eine spätere vollständige Abnahme (z. B. vor einer
 Veröffentlichung über TestFlight hinaus).
 
+## Stand der Abnahme (2026-12-20): Anmeldung über die KIT-Plattform
+
+Build 0.1.0 (3) aus TestFlight, Server-Image `git-cdfdeb7` mit `AUTH_MODE=oidc`. Von Sascha
+bestätigt: Einrichtung, Anmeldung über das Anmeldefenster der Plattform, Historie live, Scan
+übergeben, Teilen-Menü, Abmelden und erneute Anmeldung. Die Anmeldung über Paperless gibt es seit
+dem Change `paperless-anmeldung-entfernen` nicht mehr; der Stand vom 2026-10-13 oben ist historisch.
+
 ---
 
 ## 1. Einrichtung und Anmeldung
@@ -37,13 +44,13 @@ Veröffentlichung über TestFlight hinaus).
   Eingabe: `lector.nerd-wg.eu`  
   Erwartung: App prüft `GET /api/info`, zeigt kurz „Verbindung wird geprüft", speichert die Adresse.
 
-- [ ] **Anmeldung mit MFA-Code**  
-  Eingabe: Gültiges Paperless-Konto mit aktiviertem MFA  
-  Erwartung: App zeigt Felder für Nutzername, Passwort und MFA-Code. Nach Eingabe aller Daten wird die App angemeldet.
+- [ ] **Anmeldung über die Plattform (mit zweitem Faktor)**  
+  Ablauf: „Mit KIT-Plattform anmelden“ → Anmeldefenster des Systems → Anmeldung bei der Plattform, ggf. mit zweitem Faktor  
+  Erwartung: Die App zeigt keine Felder für Nutzername, Passwort oder MFA-Code; nach der Anmeldung im Fenster ist sie angemeldet und zeigt die Historie.
 
 - [ ] **Nach Abmelden → Anmeldung bleibt möglich, Adresse erhalten**  
-  Ablauf: Anmelden → Menü Abmelden → App zeigt Anmeldeformular  
-  Erwartung: Serveradresse ist noch vorausgefüllt, Nutzername und Passwort sind geleert.
+  Ablauf: Anmelden → Menü Abmelden → App zeigt die Anmeldung  
+  Erwartung: Serveradresse ist noch vorausgefüllt, „Mit KIT-Plattform anmelden“ startet eine neue Anmeldung.
 
 ---
 

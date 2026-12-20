@@ -12,11 +12,7 @@
 {% block content %}
 <h1>Anmelden</h1>
 
-{% if platform %}
 <p class="muted">Die Anmeldung läuft über die KIT-Plattform. Nutzername und Passwort werden dort eingegeben.</p>
-{% else %}
-<p class="muted">Die Anmeldung prüft Paperless. Es gelten dieselben Zugangsdaten wie dort.</p>
-{% endif %}
 
 {% if insecure_hint %}
 <p class="notice notice--info" role="note">
@@ -27,26 +23,8 @@
 {% endif %}
 
 {% if message %}
-<p class="{{ 'notice notice--info' if message_kind == 'notice' else 'alert' }}" role="alert">{{ message }}</p>
+<p class="alert" role="alert">{{ message }}</p>
 {% endif %}
 
-{% if platform %}
 <p><a class="link" href="{{ retry_url or '/login' }}">Mit KIT-Plattform anmelden</a></p>
-{% else %}
-<form class="login-form" method="post" action="/login">
-  <input type="hidden" name="next" value="{{ next_url }}" />
-  <label for="login-username">Nutzername</label>
-  <input id="login-username" type="text" name="username" value="{{ username }}"
-         autocomplete="username" autocapitalize="none" spellcheck="false" required
-         {% if not username %}autofocus{% endif %} />
-  <label for="login-password">Passwort</label>
-  <input id="login-password" type="password" name="password"
-         autocomplete="current-password" required
-         {% if username %}autofocus{% endif %} />
-  <label for="login-code">MFA-Code <span class="muted">(optional)</span></label>
-  <input id="login-code" type="text" name="code" autocomplete="one-time-code"
-         inputmode="numeric" />
-  <button type="submit">Anmelden</button>
-</form>
-{% endif %}
 {% endblock %}

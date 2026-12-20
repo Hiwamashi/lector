@@ -275,11 +275,11 @@ Der Token bleibt auf dem Server.
   ist ein `int` im Pfad (`{paperless_id:int}`), damit kein Pfad in die Paperless-API eingeschleust
   werden kann. Die Ansicht zeigt damit jedes Dokument, das Lectors Token lesen darf (siehe
   [PRODUCT.md](../../PRODUCT.md)):
-  - `AUTH_MODE=paperless`: alle angemeldeten Nutzer sehen diese Dokumente.
+  - `AUTH_MODE=oidc`: alle angemeldeten Nutzer sehen diese Dokumente.
   - `AUTH_MODE=none`: wer die Oberfläche erreicht.
 - **Zugangsschutz:** `AuthMiddleware` (`app/auth.py`) schützt die neuen Routen wie die übrigen.
-  Offen sind nur `/healthz`, `/login`, `/api/info`, `/api/v1/login` und `/static/`.
-- **Herkunftsprüfung:** Sie gilt für POST nur bei `AUTH_MODE=paperless`. Der Kopf
+  Offen sind nur `/healthz`, `/login`, `/login/callback`, `/api/info`, `/api/v1/login/start`, `/api/v1/login/exchange` und `/static/`.
+- **Herkunftsprüfung:** Sie gilt für POST nur bei `AUTH_MODE=oidc`. Der Kopf
   `X-Lector-Panel` umgeht sie nicht.
 - **Keine Speicherung:** Lector legt Paperless-Metadaten nicht in SQLite ab. Jedes Öffnen liest sie
   frisch. Pro Öffnen gibt es einen Dokumentabruf und einen Notizenabruf bei Paperless, parallel. Die
@@ -297,7 +297,7 @@ in `app/main.py`. Dort erscheint in einem Fragment der Hinweis, dass Paperless n
 - `tests/test_paperless_view_web.py`: Vorschau-Proxy (Header, 415, ganzzahlige ID),
   `/invoices/{id}/preview`, Seite und Fragment, Rechnungsbereich nur bei Rechnung und
   `FEATURE_PAPERLESS_SYNC`, 404-Fälle, Hinweis bei nicht erreichbarem Paperless, `ask` durchgereicht,
-  alte Rechnungsadresse, Redirect-Ziele mit und ohne Kopf, Herkunftsprüfung im Modus `paperless`,
+  alte Rechnungsadresse, Redirect-Ziele mit und ohne Kopf, Herkunftsprüfung im Modus `oidc`,
   Listen mit `?doc=` und die Dokumente-Liste.
 - `tests/test_app_js_panel.py`: Seitenleiste in `app/static/app.js` gegen einen kleinen DOM-Ersatz in
   Node. Klick, schneller Wechsel, `popstate`, Tastatur, Formulare, SSE.
