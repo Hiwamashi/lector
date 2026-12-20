@@ -1132,7 +1132,7 @@ sich auf die Kontrastanpassung für die OCR-Eingabe.
 Doku: `feature-documentation/bildvorverarbeitung.md`, `feature-documentation/sandwich-pdf.md`,
 `feature-documentation/chunk-teilergebnisse.md`, `feature-documentation/konfiguration.md`.
 
-## Anmeldung über die KIT-Plattform (Change `plattform-anmeldung`) — im Einsatz, Geräteabnahme offen
+## Anmeldung über die KIT-Plattform (Change `plattform-anmeldung`) — im Einsatz, abgenommen und archiviert
 
 Neuer Modus `AUTH_MODE=oidc`: Lector meldet über Authentik (`login.krinke-it.cloud`, Client
 `lector`) an, per Authorization Code + PKCE, und behält eigene Sitzungen. Die App meldet sich über
@@ -1149,6 +1149,4 @@ Detailseite, Live-Strom, Abmelden zur Authentik-Abmeldeseite und erneute Anmeldu
 Aufruf über `http://10.51.25.51:8001` leitet auf die öffentliche Adresse; Passwort-Login antwortet in
 `oidc` mit 404. **Rückfall:** Wechsel auf `paperless` und zurück beendet jeweils die Sitzungen (D6).
 
-**Offen:** Safari und Firefox, Upload und Aktion im Browser, Ablehnung eines Kontos ohne `admin`,
-Abnahme auf dem iPhone mit Build 3 (`feature-documentation/ios-app/abnahme.md`), danach Change
-archivieren und Folge-Change `paperless-anmeldung-entfernen`.
+**Abnahme auf dem iPhone (2026-12-20):** mit Build 0.1.0 (3) durch Sascha bestätigt. Die übrigen Browser-Prüfungen (Safari, Firefox, Upload, Aktion, Konto ohne `admin`) entfallen auf seine Entscheidung. Change archiviert als `2026-12-20-plattform-anmeldung`; Folge-Change `paperless-anmeldung-entfernen` ist angelegt (Proposal).
