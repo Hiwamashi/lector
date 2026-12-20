@@ -10,8 +10,8 @@ struct DekodierungTests {
 
     @Test("Selbstauskunft")
     func info() throws {
-        let info = try lesen(ServerInfo.self, #"{"service":"lector","api_version":1,"auth_mode":"paperless"}"#)
-        #expect(info == ServerInfo(service: "lector", apiVersion: 1, authMode: .paperless))
+        let info = try lesen(ServerInfo.self, #"{"service":"lector","api_version":1,"auth_mode":"oidc"}"#)
+        #expect(info == ServerInfo(service: "lector", apiVersion: 1, authMode: .oidc))
         #expect(try lesen(ServerInfo.self, #"{"service":"lector","api_version":1,"auth_mode":"none"}"#).authMode == .none)
     }
 
@@ -28,21 +28,17 @@ struct DekodierungTests {
         #expect(AuthModus.oidc.istBekannt)
     }
 
+    @Test("Der frühere Zugangsmodus paperless ist ein unbekannter Modus")
+    func modusPaperless() throws {
+        let info = try lesen(ServerInfo.self, #"{"service":"lector","api_version":1,"auth_mode":"paperless"}"#)
+        #expect(info.authMode == .unbekannt("paperless"))
+        #expect(!info.authMode.istBekannt)
+    }
+
     @Test("Anmeldeantwort")
     func login() throws {
         let antwort = try lesen(LoginAntwort.self, #"{"token":"abc.def","username":"anna"}"#)
         #expect(antwort == LoginAntwort(token: "abc.def", username: "anna"))
-    }
-
-    @Test("Anmeldeanfrage sendet code immer, ohne MFA als null")
-    func loginRumpf() throws {
-        let ohne = try JSONSerialization.jsonObject(
-            with: JSONEncoder().encode(LoginAnfrage(username: "a", password: "b", code: nil))) as? [String: Any]
-        #expect(ohne?.keys.sorted() == ["code", "password", "username"])
-        #expect(ohne?["code"] is NSNull)
-        let mit = try JSONSerialization.jsonObject(
-            with: JSONEncoder().encode(LoginAnfrage(username: "a", password: "b", code: "123456"))) as? [String: Any]
-        #expect(mit?["code"] as? String == "123456")
     }
 
     private let dokument = """

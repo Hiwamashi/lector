@@ -1,4 +1,4 @@
-"""App-Schnittstelle (Change ios-app, design.md D1–D8): Selbstauskunft, Anmeldung, Vorgangsliste,
+"""App-Schnittstelle (Change ios-app, design.md D1–D8): Selbstauskunft, Abmeldung, Vorgangsliste,
 Detail, Entscheidungen, Upload und Ende-zu-Ende mit dem echten Worker."""
 
 from __future__ import annotations
@@ -15,10 +15,10 @@ import pikepdf
 import pytest
 from reportlab.pdfgen import canvas
 from test_web import _blocked_document
-from test_web_auth import EIGENE_HERKUNFT, PASSWORT, _login, _make_client
+from test_web_auth import EIGENE_HERKUNFT, _login, _make_client
+from test_web_auth import _api_login as _api_token
 
 from app.models import DocStatus, EventType
-from app.paperless import LoginResult
 
 ZEITSTEMPEL = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 ALLE_ZUSTAENDE = {
@@ -35,37 +35,27 @@ def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _api_login(c, username="sascha", password=PASSWORT, **extra):
-    return c.post(
-        "/api/v1/login", json={"username": username, "password": password, **extra}
-    )
-
-
 @pytest.fixture
 def api(tmp_path, monkeypatch):
-    """AUTH_MODE=paperless; der Client trägt den Zugangsschlüssel als Standard-Header und
-    kein Cookie. Liefert ``(client, app, fake)``."""
-    with _make_client(tmp_path, monkeypatch) as (c, application, fake):
-        resp = _api_login(c)
-        assert resp.status_code == 200
-        c.cookies.clear()
-        c.headers.update(_bearer(resp.json()["token"]))
-        fake.calls.clear()
-        yield c, application, fake
+    """AUTH_MODE=oidc; der Client trägt den Zugangsschlüssel als Standard-Header und
+    kein Cookie. Liefert ``(client, app)``."""
+    with _make_client(tmp_path, monkeypatch) as (c, application):
+        c.headers.update(_bearer(_api_token(c)))
+        yield c, application
 
 
 @pytest.fixture
 def anon(tmp_path, monkeypatch):
-    """AUTH_MODE=paperless, ohne Sitzung."""
-    with _make_client(tmp_path, monkeypatch) as triple:
-        yield triple
+    """AUTH_MODE=oidc, ohne Sitzung."""
+    with _make_client(tmp_path, monkeypatch) as pair:
+        yield pair
 
 
 @pytest.fixture
 def plain(tmp_path, monkeypatch):
     """AUTH_MODE=none."""
-    with _make_client(tmp_path, monkeypatch, mode="none") as triple:
-        yield triple
+    with _make_client(tmp_path, monkeypatch, mode="none") as pair:
+        yield pair
 
 
 def _seed(application, name, status=DocStatus.DONE, **fields):
@@ -79,7 +69,7 @@ def _seed(application, name, status=DocStatus.DONE, **fields):
 
 
 def test_ungueltige_anfrage_unter_api_ist_invalid_request(api):
-    c, _, _ = api
+    c, _ = api
     resp = c.get("/api/v1/documents", params={"limit": "viele"})
     assert resp.status_code == 422
     fehler = resp.json()["error"]
@@ -92,14 +82,14 @@ def test_ungueltige_anfrage_unter_api_ist_invalid_request(api):
 
 
 def test_validierungsfehler_ausserhalb_von_api_bleiben_unveraendert(plain):
-    c, _, _ = plain
+    c, _ = plain
     resp = c.get("/documents/abc")
     assert resp.status_code == 422
     assert "detail" in resp.json()
 
 
 def test_zeitstempel_enden_auf_z_und_keine_pfade(api):
-    c, application, _ = api
+    c, application = api
     doc_id = _seed(application, "a.pdf")
     application.state.repo.add_event(doc_id, EventType.DONE, "fertig")
     for dokument in (
@@ -117,7 +107,7 @@ def test_zeitstempel_enden_auf_z_und_keine_pfade(api):
 
 
 def test_dokument_hat_genau_die_felder_des_vertrags(api):
-    c, application, _ = api
+    c, application = api
     _seed(application, "a.pdf")
     dokument = c.get("/api/v1/documents").json()["documents"][0]
     assert set(dokument) == {
@@ -140,126 +130,47 @@ def test_dokument_hat_genau_die_felder_des_vertrags(api):
 # --- 2.2 Selbstauskunft ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("mode", ["none", "paperless"])
+@pytest.mark.parametrize("mode", ["none", "oidc"])
 def test_info_ohne_sitzung_in_beiden_modi(tmp_path, monkeypatch, mode):
-    with _make_client(tmp_path, monkeypatch, mode=mode) as (c, _, _):
+    with _make_client(tmp_path, monkeypatch, mode=mode) as (c, _):
         resp = c.get("/api/info")
         assert resp.status_code == 200
         assert resp.json() == {"service": "lector", "api_version": 1, "auth_mode": mode}
 
 
-# --- 2.3 Anmeldung und Abmeldung ---------------------------------------------------------
+# --- 2.3 Abmeldung; keine Anmeldung mit Passwort -------------------------------------------
 
 
-def test_login_erfolg_schluessel_funktioniert_danach(anon):
-    c, _, fake = anon
-    resp = _api_login(c, code=" 123456 ")
-    assert resp.status_code == 200
-    assert set(resp.json()) == {"token", "username"}
-    assert resp.json()["username"] == "sascha"
-    assert fake.calls == [("http://paperless.invalid", "sascha", PASSWORT, "123456")]
-    assert "set-cookie" not in resp.headers
-    c.cookies.clear()
-    assert c.get("/api/v1/documents").status_code == 401
-    ok = c.get("/api/v1/documents", headers=_bearer(resp.json()["token"]))
-    assert ok.status_code == 200
+def test_info_nennt_nie_den_modus_paperless(anon):
+    c, _ = anon
+    assert c.get("/api/info").json()["auth_mode"] == "oidc"
 
 
-def test_login_ohne_code_reicht_none_weiter(anon):
-    c, _, fake = anon
-    assert _api_login(c).status_code == 200
-    assert fake.calls[0][3] is None
-
-
-def test_login_falsche_angaben(anon, caplog):
-    c, _, fake = anon
-    fake.result = LoginResult.INVALID
-    with caplog.at_level(logging.INFO):
-        resp = _api_login(c)
-    assert resp.status_code == 401
-    assert resp.json()["error"]["code"] == "invalid_credentials"
-    assert "token" not in resp.text
-    assert PASSWORT not in caplog.text and PASSWORT not in resp.text
-
-
-def test_login_mfa_erforderlich_ohne_schluessel(anon):
-    c, _, fake = anon
-    fake.result = LoginResult.MFA_REQUIRED
-    resp = _api_login(c)
-    assert resp.status_code == 401
-    assert resp.json()["error"]["code"] == "mfa_required"
-    assert "token" not in resp.text
-
-
-def test_login_paperless_nicht_erreichbar_zaehlt_nicht_als_fehlversuch(anon):
-    c, _, fake = anon
-    fake.result = LoginResult.UNAVAILABLE
-    for _ in range(7):
-        resp = _api_login(c)
-        assert resp.status_code == 503
-        assert resp.json()["error"]["code"] == "paperless_unavailable"
-    assert len(fake.calls) == 7
-
-
-def test_login_leere_angaben_ohne_rueckfrage_bei_paperless(anon):
-    c, _, fake = anon
-    resp = _api_login(c, username="  ", password="x")
-    assert resp.status_code == 401
-    assert resp.json()["error"]["code"] == "invalid_credentials"
-    assert fake.calls == []
-
-
-def test_login_gemeinsame_bremse_mit_der_anmeldeseite(anon):
-    """Drei Fehlversuche über das Formular plus zwei über die Schnittstelle erreichen das
-    gemeinsame Limit; danach wird über beide Wege abgewiesen, ohne Paperless zu befragen."""
-    c, _, fake = anon
-    fake.result = LoginResult.INVALID
-    for _ in range(3):
-        assert "Anmeldung fehlgeschlagen" in _login(c).text
-    for _ in range(2):
-        assert _api_login(c).status_code == 401
-    assert len(fake.calls) == 5
-
-    fake.result = LoginResult.OK  # selbst gültige Angaben werden jetzt abgewiesen
-    resp = _api_login(c)
-    assert resp.status_code == 429
-    assert resp.json()["error"]["code"] == "throttled"
-    assert "Zu viele Fehlversuche" in _login(c).text
-    assert len(fake.calls) == 5
-
-
-def test_login_formular_content_type_415(anon):
-    c, _, fake = anon
-    resp = c.post("/api/v1/login", data={"username": "sascha", "password": PASSWORT})
-    assert resp.status_code == 415
-    assert resp.json()["error"]["code"] == "invalid_request"
-    resp = c.post("/api/v1/login", content=b'{"username":"a","password":"b"}')
-    assert resp.status_code == 415
-    assert fake.calls == []
-
-
-def test_login_ohne_pflichtfeld_oder_mit_kaputtem_json_ist_422(anon):
-    c, _, fake = anon
-    assert c.post("/api/v1/login", json={"username": "sascha"}).status_code == 422
-    resp = c.post(
-        "/api/v1/login", content=b"{kaputt", headers={"Content-Type": "application/json"}
-    )
-    assert resp.status_code == 422
-    assert resp.json()["error"]["code"] == "invalid_request"
-    assert fake.calls == []
-
-
-def test_login_ohne_herkunftsangabe_funktioniert(anon):
-    c, _, _ = anon
-    assert _api_login(c).status_code == 200  # kein Origin-Header
+def test_passwort_anmeldung_gibt_es_nicht(tmp_path, monkeypatch):
+    """`POST /api/v1/login` ist in keinem Modus eine Anmeldung: maschinenlesbares 404 (mit
+    Sitzung bzw. im Modus `none`), ohne Sitzung im Modus `oidc` greift zuerst die Zugangsprüfung."""
+    anmeldung = {"username": "sascha", "password": "egal"}
+    with _make_client(tmp_path / "none", monkeypatch, mode="none") as (c, _):
+        resp = c.post("/api/v1/login", json=anmeldung)
+        assert resp.status_code in (404, 405)
+        assert resp.headers["content-type"].startswith("application/json")
+        assert "token" not in resp.text
+    with _make_client(tmp_path / "oidc", monkeypatch) as (c, _):
+        token = _api_token(c)
+        resp = c.post("/api/v1/login", json=anmeldung, headers=_bearer(token))
+        assert resp.status_code in (404, 405)
+        assert "token" not in resp.text
+        resp = c.post("/api/v1/login", json=anmeldung)  # ohne Sitzung
+        assert resp.status_code == 401
+        assert resp.json()["error"]["code"] == "not_authenticated"
 
 
 def test_logout_beendet_nur_diese_sitzung(anon):
-    c, application, _ = anon
+    c, application = anon
+    token = _api_token(c)
     # Browser-Sitzung derselben Person.
-    assert _login(c).status_code == 303
+    assert _login(c).status_code == 200
     assert c.get("/auth/status").status_code == 204
-    token = _api_login(c).json()["token"]
     assert len(_sitzungen(application)) == 2
 
     resp = c.post("/api/v1/logout", headers=_bearer(token))  # ohne Origin
@@ -276,26 +187,24 @@ def _sitzungen(application):
 
 
 def test_logout_ohne_schluessel_ist_nicht_angemeldet(anon):
-    c, _, _ = anon
+    c, _ = anon
     resp = c.post("/api/v1/logout")
     assert resp.status_code == 401
     assert resp.json()["error"]["code"] == "not_authenticated"
 
 
-def test_login_und_logout_im_modus_none_404(plain):
-    c, _, fake = plain
-    resp = _api_login(c)
+def test_logout_im_modus_none_404(plain):
+    c, _ = plain
+    resp = c.post("/api/v1/logout")
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "not_found"
-    assert c.post("/api/v1/logout").status_code == 404
-    assert fake.calls == []
 
 
 # --- 2.4 Vorgangsliste -------------------------------------------------------------------
 
 
 def test_liste_neueste_zuerst_mit_zaehlern(api):
-    c, application, _ = api
+    c, application = api
     a = _seed(application, "alt.pdf", DocStatus.DONE)
     b = _seed(application, "mitte.pdf", DocStatus.FAILED)
     n = _seed(application, "neu.pdf", DocStatus.PENDING)
@@ -311,14 +220,14 @@ def test_liste_neueste_zuerst_mit_zaehlern(api):
 
 
 def test_liste_leerer_bestand_nennt_alle_zustaende(api):
-    c, _, _ = api
+    c, _ = api
     body = c.get("/api/v1/documents").json()
     assert body["documents"] == []
     assert body["counts"] == {s: 0 for s in ALLE_ZUSTAENDE}
 
 
 def test_liste_filter_zustand_und_suche_mit_ungefilterten_zaehlern(api):
-    c, application, _ = api
+    c, application = api
     _seed(application, "rechnung-1.pdf", DocStatus.FAILED)
     treffer = _seed(application, "Rechnung-2.pdf", DocStatus.FAILED)
     _seed(application, "brief.pdf", DocStatus.FAILED)
@@ -335,7 +244,7 @@ def test_liste_filter_zustand_und_suche_mit_ungefilterten_zaehlern(api):
 
 
 def test_liste_zeitraum_filter(api):
-    c, application, _ = api
+    c, application = api
     alt = _seed(application, "alt.pdf")
     _seed(application, "neu.pdf")
     repo = application.state.repo
@@ -350,7 +259,7 @@ def test_liste_zeitraum_filter(api):
 
 
 def test_liste_zweite_seite_ohne_ueberschneidung(api):
-    c, application, _ = api
+    c, application = api
     for i in range(205):
         _seed(application, f"d{i:03}.pdf")
     erste = c.get("/api/v1/documents").json()
@@ -365,7 +274,7 @@ def test_liste_zweite_seite_ohne_ueberschneidung(api):
 
 
 def test_liste_seitenweise_mit_kleinem_limit(api):
-    c, application, _ = api
+    c, application = api
     ids = [_seed(application, f"d{i}.pdf") for i in range(5)]
     erste = c.get("/api/v1/documents", params={"limit": 2}).json()
     zweite = c.get("/api/v1/documents", params={"limit": 2, "offset": 2}).json()
@@ -374,7 +283,7 @@ def test_liste_seitenweise_mit_kleinem_limit(api):
 
 
 def test_liste_unbekannter_zustand_wie_ohne_filter(api):
-    c, application, _ = api
+    c, application = api
     _seed(application, "a.pdf", DocStatus.DONE)
     _seed(application, "b.pdf", DocStatus.FAILED)
     ohne = c.get("/api/v1/documents").json()
@@ -383,7 +292,7 @@ def test_liste_unbekannter_zustand_wie_ohne_filter(api):
 
 
 def test_liste_limit_und_offset_werden_begrenzt(api):
-    c, application, _ = api
+    c, application = api
     for i in range(3):
         _seed(application, f"d{i}.pdf")
     zu_gross = c.get("/api/v1/documents", params={"limit": 5000}).json()
@@ -398,7 +307,7 @@ def test_liste_limit_und_offset_werden_begrenzt(api):
 
 
 def test_detail_done_mit_verlauf_in_zeitlicher_reihenfolge(api):
-    c, application, _ = api
+    c, application = api
     repo = application.state.repo
     doc_id = _seed(application, "a.pdf", DocStatus.DONE, total_pages=3, processed_pages=3)
     repo.add_event(doc_id, EventType.DETECTED, "erkannt")
@@ -419,7 +328,7 @@ def test_detail_done_mit_verlauf_in_zeitlicher_reihenfolge(api):
 
 
 def test_detail_blocked_nennt_seitenzahl_und_grenze(api):
-    c, application, _ = api
+    c, application = api
     doc_id, _ = _blocked_document(application, pages=42)
     body = c.get(f"/api/v1/documents/{doc_id}").json()
     assert body["document"]["status"] == "blocked"
@@ -428,7 +337,7 @@ def test_detail_blocked_nennt_seitenzahl_und_grenze(api):
 
 
 def test_detail_unbekannte_kennung_404(api):
-    c, _, _ = api
+    c, _ = api
     resp = c.get("/api/v1/documents/99999")
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "not_found"
@@ -438,7 +347,7 @@ def test_detail_unbekannte_kennung_404(api):
 
 
 def test_freigeben(api):
-    c, application, _ = api
+    c, application = api
     doc_id, _ = _blocked_document(application)
     resp = c.post(f"/api/v1/documents/{doc_id}/release")  # ohne Origin
     assert resp.status_code == 200
@@ -450,7 +359,7 @@ def test_freigeben(api):
 
 
 def test_verwerfen(api):
-    c, application, _ = api
+    c, application = api
     doc_id, src = _blocked_document(application)
     resp = c.post(f"/api/v1/documents/{doc_id}/discard")
     assert resp.status_code == 200
@@ -461,7 +370,7 @@ def test_verwerfen(api):
 
 @pytest.mark.parametrize("zweite", ["release", "discard"])
 def test_doppelte_entscheidung_409_und_unveraendert(api, zweite):
-    c, application, _ = api
+    c, application = api
     doc_id, _ = _blocked_document(application)
     assert c.post(f"/api/v1/documents/{doc_id}/release").status_code == 200
     vorher = application.state.repo.get_document(doc_id)
@@ -475,7 +384,7 @@ def test_doppelte_entscheidung_409_und_unveraendert(api, zweite):
 
 
 def test_verwerfen_scheitert_500_und_vorgang_bleibt_angehalten(api, monkeypatch):
-    c, application, _ = api
+    c, application = api
 
     def boom(*args, **kwargs):
         raise OSError("Platte voll")
@@ -491,14 +400,14 @@ def test_verwerfen_scheitert_500_und_vorgang_bleibt_angehalten(api, monkeypatch)
 
 @pytest.mark.parametrize("aktion", ["release", "discard"])
 def test_entscheidung_unbekannte_kennung_404(api, aktion):
-    c, _, _ = api
+    c, _ = api
     resp = c.post(f"/api/v1/documents/99999/{aktion}")
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "not_found"
 
 
 def test_entscheidung_ohne_sitzung_401_und_nichts_veraendert(anon):
-    c, application, _ = anon
+    c, application = anon
     doc_id, _ = _blocked_document(application)
     for aktion in ("release", "discard"):
         resp = c.post(f"/api/v1/documents/{doc_id}/{aktion}", headers=EIGENE_HERKUNFT)
@@ -533,7 +442,7 @@ def _upload(c, *dateien, **kwargs):
 
 
 def test_upload_pdf_angenommen_und_byte_genau(api, tmp_path):
-    c, _, _ = api
+    c, _ = api
     resp = _upload(c, ("Beleg.pdf", PDF))  # ohne Origin
     assert resp.status_code == 200
     assert resp.json() == {
@@ -547,7 +456,7 @@ def test_upload_pdf_angenommen_und_byte_genau(api, tmp_path):
 
 
 def test_upload_gleicher_name_wird_nicht_ueberschrieben(api, tmp_path):
-    c, _, _ = api
+    c, _ = api
     erste = _upload(c, ("Beleg.pdf", PDF)).json()["results"][0]
     zweite = _upload(c, ("Beleg.pdf", PDF + b"2")).json()["results"][0]
     assert zweite["accepted"] and zweite["stored_as"] != erste["stored_as"]
@@ -555,7 +464,7 @@ def test_upload_gleicher_name_wird_nicht_ueberschrieben(api, tmp_path):
 
 
 def test_upload_gemischt_nennt_nicht_unterstuetztes_format(api, tmp_path):
-    c, _, _ = api
+    c, _ = api
     resp = _upload(c, ("a.pdf", PDF), ("notiz.docx", b"x"), ("b.xml", b"<x/>"))
     assert resp.status_code == 200
     ergebnis = {r["filename"]: r for r in resp.json()["results"]}
@@ -570,7 +479,7 @@ def test_upload_gemischt_nennt_nicht_unterstuetztes_format(api, tmp_path):
 
 
 def test_upload_unbrauchbarer_name(api, tmp_path):
-    c, _, _ = api
+    c, _ = api
     resp = _upload(c, ("..", PDF))
     assert resp.status_code == 200
     ergebnis = resp.json()["results"][0]
@@ -579,7 +488,7 @@ def test_upload_unbrauchbarer_name(api, tmp_path):
 
 
 def test_upload_pfadbestandteile_im_namen_verlassen_den_eingang_nicht(api, tmp_path):
-    c, _, _ = api
+    c, _ = api
     resp = _upload(c, ("../../boese.pdf", PDF))
     assert resp.json()["results"][0]["stored_as"] == "boese.pdf"
     assert [p.name for p in (tmp_path / "scan-in").iterdir()] == ["boese.pdf"]
@@ -587,7 +496,7 @@ def test_upload_pfadbestandteile_im_namen_verlassen_den_eingang_nicht(api, tmp_p
 
 
 def test_upload_schreibfehler_store_failed_ohne_datei(api, tmp_path, monkeypatch):
-    c, _, _ = api
+    c, _ = api
 
     def kaputt(*args, **kwargs):
         raise OSError("Platte voll")
@@ -604,7 +513,7 @@ def test_upload_schreibfehler_store_failed_ohne_datei(api, tmp_path, monkeypatch
 
 
 def test_upload_ein_fehler_stoppt_die_uebrigen_nicht(api, tmp_path, monkeypatch):
-    c, _, _ = api
+    c, _ = api
     import app.main
 
     original = app.main.store_upload
@@ -623,7 +532,7 @@ def test_upload_ein_fehler_stoppt_die_uebrigen_nicht(api, tmp_path, monkeypatch)
 
 
 def test_upload_ohne_datei_400_no_files(api):
-    c, _, _ = api
+    c, _ = api
     resp = c.post("/api/v1/upload")
     assert resp.status_code == 400
     assert resp.json()["error"]["code"] == "no_files"
@@ -635,7 +544,7 @@ def test_upload_ohne_datei_400_no_files(api):
 
 
 def test_upload_leerer_name_mit_inhalt_ist_unbrauchbarer_name(api, tmp_path):
-    c, _, _ = api
+    c, _ = api
     resp = c.post("/api/v1/upload", **_multipart("", PDF))
     assert resp.status_code == 200
     ergebnis = resp.json()["results"][0]
@@ -644,7 +553,7 @@ def test_upload_leerer_name_mit_inhalt_ist_unbrauchbarer_name(api, tmp_path):
 
 
 def test_upload_ohne_sitzung_401_und_keine_datei(anon, tmp_path):
-    c, _, _ = anon
+    c, _ = anon
     for headers in ({}, {"Authorization": "Bearer ungueltig"}, EIGENE_HERKUNFT):
         resp = _upload(c, ("a.pdf", PDF), headers=headers)
         assert resp.status_code == 401
@@ -653,7 +562,7 @@ def test_upload_ohne_sitzung_401_und_keine_datei(anon, tmp_path):
 
 
 def test_upload_im_modus_none_ohne_anmeldung(plain, tmp_path):
-    c, _, _ = plain
+    c, _ = plain
     resp = _upload(c, ("a.pdf", PDF))
     assert resp.status_code == 200 and resp.json()["results"][0]["accepted"] is True
     assert [p.name for p in (tmp_path / "scan-in").iterdir()] == ["a.pdf"]
@@ -725,9 +634,8 @@ def test_zugferd_ueber_die_schnittstelle_endet_als_skipped_erechnung(tmp_path, m
     monkeypatch.setenv("STABILITY_WINDOW_SECONDS", "0.3")
     inhalt = _zugferd_pdf()
 
-    with _make_client(tmp_path, monkeypatch) as (c, application, _):
-        token = _api_login(c).json()["token"]
-        c.cookies.clear()
+    with _make_client(tmp_path, monkeypatch) as (c, application):
+        token = _api_token(c)
 
         # Ereignisstrom im Loop der App öffnen (Worker und EventBus laufen dort).
         zeilen: list[str] = []
@@ -774,7 +682,7 @@ def test_zugferd_ueber_die_schnittstelle_endet_als_skipped_erechnung(tmp_path, m
 
 
 def test_pfade_in_fehlermeldung_und_verlauf_werden_maskiert(api):
-    c, application, _ = api
+    c, application = api
     settings = application.state.settings
     repo = application.state.repo
     quelle = settings.watch_dir / "Mein Beleg.pdf"
@@ -811,7 +719,7 @@ GROSS = 99999999999999999999
 
 
 def test_ueberlauf_offset_wird_begrenzt(api):
-    c, application, _ = api
+    c, application = api
     _seed(application, "a.pdf")
     resp = c.get("/api/v1/documents", params={"offset": GROSS})
     assert resp.status_code == 200
@@ -820,7 +728,7 @@ def test_ueberlauf_offset_wird_begrenzt(api):
 
 @pytest.mark.parametrize("kennung", [GROSS, 2**63, 0, -5])
 def test_kennung_ausserhalb_des_bereichs_ist_404(api, kennung):
-    c, _, _ = api
+    c, _ = api
     for antwort in (
         c.get(f"/api/v1/documents/{kennung}"),
         c.post(f"/api/v1/documents/{kennung}/release"),
@@ -831,14 +739,14 @@ def test_kennung_ausserhalb_des_bereichs_ist_404(api, kennung):
 
 
 def test_kennung_obergrenze_wird_noch_gefragt(api):
-    c, _, _ = api
+    c, _ = api
     assert c.get(f"/api/v1/documents/{2**63 - 1}").status_code == 404
 
 
 def test_unerwarteter_fehler_unter_api_ist_json_500_und_wird_protokolliert(
     api, monkeypatch, caplog
 ):
-    c, application, _ = api
+    c, application = api
 
     def kaputt(*args, **kwargs):
         raise RuntimeError("unerwartet")

@@ -15,9 +15,9 @@
 - `document_events` — 1:n Verlaufs-Log. Event-Enum `EventType`:
   `detected | preprocessing | ocr_chunk | built_pdf | moved_to_consume | retry_scheduled |
   skipped_erechnung | failed | done | paperless_linked` (dazu `discarded`, siehe `app/models.py`).
-- `web_sessions` — Serverseitige Sitzungsliste (nur bei `AUTH_MODE=paperless`). Eine Zeile pro aktive Sitzung:
+- `web_sessions` — Serverseitige Sitzungsliste (nur im Anmeldemodus `AUTH_MODE=oidc`). Eine Zeile pro aktive Sitzung:
   - `id`: Eindeutige Sitzungs-ID (`secrets.token_urlsafe(32)`), signiert im Cookie.
-  - `username`: Paperless-Nutzername (nicht eindeutig — ein Nutzer kann mehrere Sitzungen haben).
+  - `username`: Nutzername der Plattform (`preferred_username`) (nicht eindeutig — ein Nutzer kann mehrere Sitzungen haben).
   - `created_at`: Anmeldezeitpunkt (UTC, Format `YYYY-MM-DD HH:MM:SS`). Absolute Obergrenze: 90 Tage.
   - `last_seen_at`: Zeitpunkt der letzten Nutzung (UTC, gleiche Formatierung). Gleitende Obergrenze: 30 Tage.
   

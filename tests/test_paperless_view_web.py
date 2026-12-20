@@ -325,10 +325,10 @@ def test_action_redirect_target_depends_on_panel_header(
     assert with_header.headers["location"] == panel.format(id=inv_id, pid=7)
 
 
-def test_panel_header_does_not_bypass_origin_check_in_paperless_mode(tmp_path, monkeypatch):
+def test_panel_header_does_not_bypass_origin_check_in_oidc_mode(tmp_path, monkeypatch):
     from test_web_auth import EIGENE_HERKUNFT, _login, _make_client
 
-    with _make_client(tmp_path, monkeypatch, mode="paperless") as (c, application, _):
+    with _make_client(tmp_path, monkeypatch, mode="oidc") as (c, application):
         inv_id = _invoice(application.state.repo, 7, "Hosting")
         _login(c)
         fremd = c.post(

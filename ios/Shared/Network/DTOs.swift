@@ -5,16 +5,15 @@ import Foundation
 
 /// Zugangsmodus des Dienstes (`AUTH_MODE`). Ein Wert, den diese App-Version nicht kennt, ist kein
 /// Decodierfehler, sondern `unbekannt`: Die Einrichtung fordert dann zum Aktualisieren der App auf.
+/// Das gilt auch für den früheren Modus `paperless`, den kein Dienst mehr meldet.
 enum AuthModus: Codable, Sendable, Equatable, RawRepresentable {
     case none
-    case paperless
     case oidc
     case unbekannt(String)
 
     init(rawValue: String) {
         switch rawValue {
         case "none": self = .none
-        case "paperless": self = .paperless
         case "oidc": self = .oidc
         default: self = .unbekannt(rawValue)
         }
@@ -23,7 +22,6 @@ enum AuthModus: Codable, Sendable, Equatable, RawRepresentable {
     var rawValue: String {
         switch self {
         case .none: "none"
-        case .paperless: "paperless"
         case .oidc: "oidc"
         case .unbekannt(let wert): wert
         }
@@ -50,29 +48,13 @@ struct ServerInfo: Decodable, Equatable, Sendable {
     let authMode: AuthModus
 }
 
-/// `POST /api/v1/login`, Rumpf. `code` wird immer gesendet, ohne MFA als `null`.
-struct LoginAnfrage: Encodable, Equatable, Sendable {
-    let username: String
-    let password: String
-    let code: String?
-
-    enum CodingKeys: String, CodingKey { case username, password, code }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(username, forKey: .username)
-        try container.encode(password, forKey: .password)
-        try container.encode(code, forKey: .code)
-    }
-}
-
 /// `POST /api/v1/login/exchange`, Rumpf: der Einmalcode aus der Rückkehradresse und der PKCE-Verifier.
 struct LoginAustauschAnfrage: Encodable, Equatable, Sendable {
     let code: String
     let verifier: String
 }
 
-/// `POST /api/v1/login` und `POST /api/v1/login/exchange`, Antwort 200
+/// `POST /api/v1/login/exchange`, Antwort 200
 struct LoginAntwort: Decodable, Equatable, Sendable {
     let token: String
     let username: String

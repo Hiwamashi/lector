@@ -127,7 +127,6 @@ struct APIClientTests {
             ("not_authenticated", .nichtAngemeldet), ("not_found", .nichtGefunden), ("not_blocked", .nichtAngehalten),
             ("discard_failed", .verwerfenFehlgeschlagen), ("no_files", .keineDateien),
             ("invalid_request", .ungueltigeAnfrage), ("invalid_credentials", .ungueltigeAnmeldedaten),
-            ("mfa_required", .mfaErforderlich), ("paperless_unavailable", .paperlessNichtErreichbar),
             ("throttled", .gebremst), ("etwas_neues", .unbekannt),
         ]
         for (roh, erwartet) in tabelle {

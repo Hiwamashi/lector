@@ -1,14 +1,14 @@
 """App-Schnittstelle (Change ios-app, design.md D1, D4–D8): dieselben Daten und Aktionen wie die
 Weboberfläche, maschinenlesbar.
 
-Eine dünne Schicht über dem bestehenden Kern: Anmeldung (`main.authenticate`), Filter
+Eine dünne Schicht über dem bestehenden Kern: Filter
 (`main._filters`), Entscheidungen (`decisions`) und Upload (`main.accept_uploads`) teilen sich
 ihre Logik mit den HTML-Routen. Der Zugangsschlüssel wird in `auth.AuthMiddleware` geprüft; hier
 steht nur, was die Routen selbst tun. Verbindlicher Vertrag: „Anhang: Schnittstellenvertrag v1“
 in `openspec/changes/ios-app/design.md`.
 
 `main` wird erst in den Routen importiert: `main` bindet diesen Router ein, ein Import auf
-Modulebene wäre zirkulär. Dort liegen auch `obtain_token`, `store_upload` & Co., die Tests über
+Modulebene wäre zirkulär. Dort liegen auch `store_upload` & Co., die Tests über
 `app.main` ersetzen.
 """
 
@@ -33,7 +33,6 @@ from .decisions import DecisionResult, discard_document, release_document
 from .models import DocStatus, Document
 from .oidc import OidcError
 from .oidc_flow import APP_REDIRECT, PendingLogin, app_error_redirect, client_ip
-from .paperless import LoginResult
 from .repository import Repository
 
 API_VERSION = 1
@@ -231,12 +230,6 @@ class InfoOut(BaseModel):
     auth_mode: str
 
 
-class LoginIn(BaseModel):
-    username: str
-    password: str
-    code: str | None = None
-
-
 class ExchangeIn(BaseModel):
     code: str
     verifier: str
@@ -262,18 +255,11 @@ class UploadOut(BaseModel):
 
 
 async def _require_auth_mode(request: Request) -> None:
-    """Abmeldung gibt es in beiden Anmeldemodi (`oidc`, `paperless`); im Modus `none` 404 (wie
+    """Abmeldung gibt es nur im Anmeldemodus (`oidc`); im Modus `none` 404 (wie
     `main._auth_routes_absent`). Als Voraussetzung statt im Rumpf, damit sie vor der
     Prüfung des Körpers greift."""
     if not auth_active(request):
         raise ApiError(404, "not_found", "Diese Funktion gibt es im Modus ohne Anmeldung nicht.")
-
-
-async def _require_paperless_mode(request: Request) -> None:
-    """Die Anmeldung mit Nutzername und Passwort gibt es nur im Modus `paperless`; sonst 404
-    mit Fehlercode (im Modus `oidc` läuft die Anmeldung über die Plattform)."""
-    if request.app.state.settings.auth_mode != "paperless":
-        raise ApiError(404, "not_found", "Diese Anmeldung gibt es in diesem Modus nicht.")
 
 
 async def _require_oidc_mode(request: Request) -> None:
@@ -318,37 +304,6 @@ async def info(request: Request) -> InfoOut:
 def _invalid_credentials() -> ApiError:
     # Einheitliche Meldung: Es darf nicht erkennbar werden, welche Angabe falsch war.
     return ApiError(401, "invalid_credentials", "Anmeldung fehlgeschlagen. Bitte Angaben prüfen.")
-
-
-@router.post(
-    "/api/v1/login",
-    response_model=LoginOut,
-    dependencies=[Depends(_require_paperless_mode), Depends(_require_json)],
-)
-async def login(request: Request, body: LoginIn):
-    from . import main
-
-    username = body.username.strip()
-    if not username or not body.password:
-        # Wie auf der Anmeldeseite: nicht gezählt und ohne Rückfrage bei Paperless.
-        raise _invalid_credentials()
-    result, sid = await main.authenticate(request, username, body.password, body.code)
-    if result is main.THROTTLED:
-        raise ApiError(
-            429, "throttled", "Zu viele Fehlversuche. Bitte in einigen Minuten erneut versuchen."
-        )
-    if result is LoginResult.OK and sid:
-        token = sign_app_token(request.app.state.session_secret, sid)
-        return LoginOut(token=token, username=username)
-    if result is LoginResult.MFA_REQUIRED:
-        raise ApiError(401, "mfa_required", "Bitte den MFA-Code eingeben.")
-    if result is LoginResult.UNAVAILABLE:
-        raise ApiError(
-            503,
-            "paperless_unavailable",
-            "Paperless ist nicht erreichbar. Bitte später erneut versuchen.",
-        )
-    raise _invalid_credentials()
 
 
 # Aufbau einer PKCE-`challenge` (S256, base64url ohne Auffüllung, 43 Zeichen).

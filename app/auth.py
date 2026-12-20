@@ -1,7 +1,6 @@
-"""Bausteine für die Paperless-Anmeldung: Login-Drosselung, Herkunftsprüfung, Sitzung und
-Zugangsprüfung.
+"""Bausteine für die Anmeldung: Herkunftsprüfung, Sitzung und Zugangsprüfung.
 
-Drosselung und Herkunftsprüfung sind reine Logik und isoliert testbar. Sitzung, Zugangsprüfung
+Die Herkunftsprüfung ist reine Logik und isoliert testbar. Sitzung, Zugangsprüfung
 und Schutz-Header sind reine ASGI-Middleware (kein ``BaseHTTPMiddleware``), damit der
 SSE-Strom ``/events`` nicht gepuffert wird.
 """
@@ -9,11 +8,7 @@ SSE-Strom ``/events`` nicht gepuffert wird.
 from __future__ import annotations
 
 import base64
-import ipaddress
 import json
-import time
-from collections import OrderedDict, deque
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -27,134 +22,6 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .repository import WEB_SESSION_ABSOLUTE, WEB_SESSION_IDLE, WEB_SESSION_TS_FORMAT
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-
-
-def _ip_key(ip: str) -> str:
-    """Schlüssel für den IP-Zähler: IPv6 wird auf das /64-Präfix normalisiert (ein Angreifer
-    bekommt typischerweise ein ganzes /64), IPv4-gemappte Adressen auf ihre IPv4-Form.
-    Ungültige Werte (z. B. ``unbekannt``) bleiben unverändert."""
-    try:
-        addr = ipaddress.ip_address(ip)
-    except ValueError:
-        return ip
-    if isinstance(addr, ipaddress.IPv6Address):
-        if addr.ipv4_mapped is not None:
-            return str(addr.ipv4_mapped)
-        return str(ipaddress.ip_network(f"{addr}/64", strict=False).network_address)
-    return str(addr)
-
-
-class LoginThrottle:
-    """Gleitfenster-Drosselung für Fehlversuche, je Client-IP und je Nutzername.
-
-    Zustand liegt nur im Speicher; ein Neustart setzt alles zurück. Die Schlüsselzahl ist je
-    Zähler auf ``max_keys`` begrenzt: verdrängt wird nach letzter Aktivität (zuletzt genutzte
-    Schlüssel bleiben), Schlüssel mit aktiver Sperre werden bevorzugt behalten.
-
-    Wegen der ``await``-Lücke zwischen Prüfung und Ergebnis reservieren ``try_begin`` und
-    ``finish`` laufende Versuche: Sie zählen wie Fehlversuche, sonst ließe sich die Sperre
-    mit parallelen Anfragen umgehen.
-    """
-
-    def __init__(
-        self,
-        max_failures: int = 5,
-        window_seconds: float = 900,
-        max_keys: int = 10000,
-        clock: Callable[[], float] = time.monotonic,
-    ) -> None:
-        self._max_failures = max_failures
-        self._window = window_seconds
-        self._max_keys = max_keys
-        self._clock = clock
-        self._by_ip: OrderedDict[str, deque[float]] = OrderedDict()
-        self._by_user: OrderedDict[str, deque[float]] = OrderedDict()
-        self._active_ip: dict[str, int] = {}
-        self._active_user: dict[str, int] = {}
-
-    @staticmethod
-    def _norm(username: str) -> str:
-        return username.strip().lower()
-
-    def _count(self, store: OrderedDict[str, deque[float]], key: str) -> int:
-        """Verwirft abgelaufene Zeitstempel und liefert die Zahl aktueller Fehlversuche."""
-        stamps = store.get(key)
-        if stamps is None:
-            return 0
-        cutoff = self._clock() - self._window
-        while stamps and stamps[0] <= cutoff:
-            stamps.popleft()
-        if not stamps:
-            del store[key]
-            return 0
-        return len(stamps)
-
-    def _add(self, store: OrderedDict[str, deque[float]], key: str) -> None:
-        self._count(store, key)  # abgelaufene Einträge verwerfen
-        store.setdefault(key, deque()).append(self._clock())
-        store.move_to_end(key)  # zuletzt aktiver Schlüssel steht hinten
-        while len(store) > self._max_keys:
-            # Ältesten (am längsten inaktiven) Schlüssel ohne aktive Sperre verdrängen; sind
-            # alle gesperrt, trifft es den ältesten.
-            victim = next(iter(store))
-            for candidate in list(store):
-                if self._count(store, candidate) < self._max_failures:
-                    victim = candidate
-                    break
-            store.pop(victim, None)
-
-    @staticmethod
-    def _bump(active: dict[str, int], key: str, delta: int) -> None:
-        value = active.get(key, 0) + delta
-        if value > 0:
-            active[key] = value
-        else:
-            active.pop(key, None)
-
-    def is_blocked(self, ip: str, username: str) -> bool:
-        return (
-            self._count(self._by_ip, _ip_key(ip)) >= self._max_failures
-            or self._count(self._by_user, self._norm(username)) >= self._max_failures
-        )
-
-    def try_begin(self, ip: str, username: str) -> bool:
-        """Reserviert einen Versuch, falls erlaubt. Pflicht: danach ``finish`` aufrufen.
-
-        Abgewiesen wird, wenn Fehlversuche plus laufende Versuche je IP oder je Nutzername
-        das Limit erreichen, oder wenn für denselben Nutzernamen schon ein Versuch läuft.
-        """
-        ip_key = _ip_key(ip)
-        user_key = self._norm(username)
-        if self._active_user.get(user_key, 0) >= 1:
-            return False
-        if (
-            self._count(self._by_ip, ip_key) + self._active_ip.get(ip_key, 0)
-            >= self._max_failures
-        ):
-            return False
-        if (
-            self._count(self._by_user, user_key) + self._active_user.get(user_key, 0)
-            >= self._max_failures
-        ):
-            return False
-        self._bump(self._active_ip, ip_key, 1)
-        self._bump(self._active_user, user_key, 1)
-        return True
-
-    def finish(self, ip: str, username: str, failed: bool) -> None:
-        """Gibt die Reservierung frei; ``failed=True`` zählt zusätzlich als Fehlversuch."""
-        self._bump(self._active_ip, _ip_key(ip), -1)
-        self._bump(self._active_user, self._norm(username), -1)
-        if failed:
-            self.record_failure(ip, username)
-
-    def record_failure(self, ip: str, username: str) -> None:
-        self._add(self._by_ip, _ip_key(ip))
-        self._add(self._by_user, self._norm(username))
-
-    def record_success(self, username: str) -> None:
-        """Setzt nur den Nutzernamen-Zähler zurück, nicht den der IP."""
-        self._by_user.pop(self._norm(username), None)
 
 
 def origin_allowed(
@@ -189,30 +56,26 @@ LAST_SEEN_WRITE_INTERVAL = timedelta(seconds=60)
 # (plattform-anmeldung D3, D4).
 API_LOGIN_START_PATH = "/api/v1/login/start"
 API_LOGIN_EXCHANGE_PATH = "/api/v1/login/exchange"
-# Ohne Sitzung zugänglich (design.md D3). `/login` gilt für GET und POST. `/api/info` und
-# `/api/v1/login` sind die beiden offenen Pfade der App-Schnittstelle (ios-app D3). Die Pfade
-# der Plattform-Anmeldung sind in BEIDEN Anmeldemodi offen: Im Modus `paperless` antworten
-# die Routen selbst mit 404 (Spec: kein 401), im Modus `oidc` führen sie die Anmeldung aus.
+# Ohne Sitzung zugänglich (design.md D3). `/api/info` ist der offene Pfad der App-Schnittstelle
+# (ios-app D3); dazu kommen die Pfade der Plattform-Anmeldung.
 _OPEN_PATHS = {
     "/healthz",
     "/login",
     "/login/callback",
     "/api/info",
-    "/api/v1/login",
     API_LOGIN_START_PATH,
     API_LOGIN_EXCHANGE_PATH,
 }
 _OPEN_PREFIXES = ("/static/",)
 # Anmeldemodi (`AUTH_MODE`), in denen die Zugangsprüfung greift; `none` ist durchlässig.
-AUTH_MODES = ("oidc", "paperless")
+AUTH_MODES = ("oidc",)
 
 # Zugangsschlüssel der App (ios-app D2): dieselbe `sid` wie im Cookie, aber mit eigenem Salt
 # signiert. Dadurch sind Cookie-Wert und Schlüssel nicht austauschbar.
 APP_TOKEN_SALT = "lector-app-token"
-# Pfade der Anmeldung über die Schnittstelle: von der Herkunftsprüfung ausgenommen (ios-app D3);
-# im Modus `oidc` gehört die Einlösung des Einmalcodes dazu (ein Browser sendet sie nie selbst).
-API_LOGIN_PATH = "/api/v1/login"
-_ORIGIN_EXEMPT_PATHS = {API_LOGIN_PATH, API_LOGIN_EXCHANGE_PATH}
+# Die Einlösung des Einmalcodes ist von der Herkunftsprüfung ausgenommen (ios-app D3; ein Browser
+# sendet sie nie selbst). Sie verlangt dafür `Content-Type: application/json`.
+_ORIGIN_EXEMPT_PATHS = {API_LOGIN_EXCHANGE_PATH}
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -232,8 +95,8 @@ def auth_context(scope: Scope) -> tuple[Any, str] | None:
     Die App wird beim Import erzeugt, die Settings stehen aber erst im Lifespan fest. Die
     Middleware ist deshalb immer eingehängt und entscheidet pro Anfrage am ``app.state``
     (vom Lifespan gesetzt). Fehlt der Zustand (Start fehlgeschlagen) oder gilt
-    ``AUTH_MODE=none``, ist sie vollständig durchlässig. In beiden Anmeldemodi (``oidc``,
-    ``paperless``) gilt dieselbe Zugangsprüfung.
+    ``AUTH_MODE=none``, ist sie vollständig durchlässig; im Anmeldemodus (``oidc``) gilt die
+    Zugangsprüfung.
     """
     state = getattr(scope.get("app"), "state", None)
     settings = getattr(state, "settings", None)
@@ -414,8 +277,8 @@ class AuthMiddleware:
             await self.app(scope, receive, send)
             return
 
-        # Die Anmeldung über die Schnittstelle ist von der Herkunftsprüfung ausgenommen; sie
-        # verlangt dafür `Content-Type: application/json` (ios-app D3).
+        # Die Einlösung des Einmalcodes ist von der Herkunftsprüfung ausgenommen; sie verlangt
+        # dafür `Content-Type: application/json` (ios-app D3).
         if path not in _ORIGIN_EXEMPT_PATHS and not origin_allowed(
             method,
             request.url.scheme,

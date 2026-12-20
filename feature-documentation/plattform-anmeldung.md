@@ -6,7 +6,7 @@
 `app/api.py` (`GET /api/v1/login/start`, `POST /api/v1/login/exchange`),
 `app/auth.py` (offene Pfade, Sitzungsschicht), `app/config.py` (`OIDC_*`, `LECTOR_PUBLIC_URL`),
 `app/templates/login.html`, `login_weiter.html`, `abgemeldet.html`.
-Change: `openspec/changes/plattform-anmeldung/` (Entscheidungen D1 bis D11).
+Change: `openspec/changes/plattform-anmeldung/` (Entscheidungen D1 bis D11); der Rückfall `AUTH_MODE=paperless` entfiel mit `paperless-anmeldung-entfernen`.
 
 ## Zweck
 
@@ -28,7 +28,7 @@ aus. Den Zugang entscheidet allein die Plattform (Bindung der Anwendung „lecto
 | `OIDC_CLIENT_SECRET` | ja | aus `platform/lector-oidc`, nur in der Stack-Umgebung, nie im Repo |
 | `LECTOR_PUBLIC_URL` | ja | `https://lector.nerd-wg.eu` (https) |
 
-`SESSION_COOKIE_SECURE=true` und `FORWARDED_ALLOW_IPS` bleiben wie im Modus `paperless` nötig.
+`SESSION_COOKIE_SECURE=true` und `FORWARDED_ALLOW_IPS` sind hinter einem TLS-Proxy nötig.
 Die Redirect-URI ist `LECTOR_PUBLIC_URL + /login/callback` und muss bei der Plattform exakt so
 registriert sein. Vollständige Liste: [konfiguration.md](konfiguration.md). Der Start hängt nicht
 an der Plattform: Discovery und JWKS werden beim ersten Bedarf geladen (1 h im Speicher, JWKS wird

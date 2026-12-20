@@ -11,7 +11,7 @@ final class HistorieUITests: XCTestCase {
     private func starten(_ zusatz: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-UITEST_ATTRAPPE", "-UITEST_ADRESSE_GESETZT", "-UITEST_ANGEMELDET",
-                               "-UITEST_AUTH_MODUS", "paperless"] + zusatz
+                               "-UITEST_AUTH_MODUS", "oidc"] + zusatz
         app.launch()
         return app
     }

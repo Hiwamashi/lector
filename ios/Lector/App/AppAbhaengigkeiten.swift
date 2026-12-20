@@ -70,7 +70,7 @@ struct Startart: Sendable {
     /// Das Anmeldefenster der Attrappe wird von der Person geschlossen (Abbruch).
     var webAbbruch = false
     /// Zugangsmodus der Attrappe.
-    var authModus: AuthModus = .paperless
+    var authModus: AuthModus = .oidc
     /// Gehosteter Unit-Test: flüchtiger Speicher, keine Prüfung beim Start.
     var gehostetterTest = false
     var serverPruefungStartet = true

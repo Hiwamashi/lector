@@ -12,7 +12,7 @@ final class ErfassungUITests: XCTestCase {
     private func starten(_ zusatz: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-UITEST_ATTRAPPE", "-UITEST_ADRESSE_GESETZT", "-UITEST_ANGEMELDET",
-                               "-UITEST_AUTH_MODUS", "paperless", "-UITEST_TESTBILD", "-UITEST_TESTSCAN"] + zusatz
+                               "-UITEST_AUTH_MODUS", "oidc", "-UITEST_TESTBILD", "-UITEST_TESTSCAN"] + zusatz
         app.launch()
         return app
     }

@@ -22,7 +22,7 @@ Ohne Anmeldung erreichbar. Antwort (200):
 {
   "service": "lector",
   "api_version": 1,
-  "auth_mode": "paperless", "oidc" oder "none"
+  "auth_mode": "oidc" oder "none"
 }
 ```
 
@@ -32,49 +32,13 @@ Die Route liegt bewusst nicht unter `/api/v1/`. Nur so kann die App die Schnitts
 
 ### Anmeldung
 
-#### Login (offen, nur im Modus `paperless`)
+#### Keine Anmeldung mit Passwort
 
-```
-POST /api/v1/login
-Content-Type: application/json
-```
-
-Request:
-
-```json
-{
-  "username": "string",
-  "password": "string",
-  "code": "string oder null"
-}
-```
-
-Erfolg (200):
-
-```json
-{
-  "token": "iTdDzNTIqcEcEr3...",
-  "username": "sascha"
-}
-```
-
-Der `token` ist ein signierter Zugangsschlüssel (siehe unten), der statt eines Cookies in jeden nachfolgenden Request als `Authorization: Bearer <token>` mitgesendet wird.
-
-**Fehler:**
-
-| HTTP | `error.code` | Grund |
-|---|---|---|
-| 401 | `invalid_credentials` | Nutzername oder Passwort falsch |
-| 401 | `mfa_required` | MFA-Code erforderlich (fehlerhaft oder fehlt) |
-| 429 | `throttled` | Zu viele Fehlversuche von dieser IP oder diesem Nutzernamen (5 in 15 min) — bitte später erneut versuchen |
-| 503 | `paperless_unavailable` | Paperless ist nicht erreichbar (Timeout, 5xx, Netzwerkfehler) |
-| 404 | `not_found` | Modus `AUTH_MODE=none` oder `AUTH_MODE=oidc`: Die Anmeldung mit Passwort gibt es dort nicht (im Modus `oidc` läuft die Anmeldung über `/api/v1/login/start` und `/exchange`, siehe unten) |
-
-Die Anmeldung verlangt `Content-Type: application/json`. Ein HTML-Formular kann diesen Typ nicht ohne CORS-Preflight senden → Schutz vor untergeschobenen Anmeldungen (Login-CSRF).
+Eine Anmeldung der App mit Nutzername und Passwort (`POST /api/v1/login`) gibt es nicht mehr. Die Route ist entfernt: Im Modus `none` und mit gültiger Sitzung antwortet der Dienst mit 404, ohne Sitzung im Modus `oidc` greift zuerst die Zugangsprüfung (401, `not_authenticated`). Apps melden sich über die vermittelte Plattform-Anmeldung an (nächster Abschnitt); der Zugangsschlüssel bleibt derselbe.
 
 #### Plattform-Anmeldung der App (offen, nur im Modus `oidc`)
 
-Im Modus `AUTH_MODE=oidc` meldet sich die App über die KIT-Plattform an. Lector vermittelt: Die App erhält nie Plattform-Schlüssel, sondern über einen kurzlebigen Einmalcode denselben Zugangsschlüssel wie bei `POST /api/v1/login`. Hintergrund, Speicher und Browser-Ablauf: [plattform-anmeldung.md](plattform-anmeldung.md).
+Im Modus `AUTH_MODE=oidc` meldet sich die App über die KIT-Plattform an. Lector vermittelt: Die App erhält nie Plattform-Schlüssel, sondern über einen kurzlebigen Einmalcode einen Zugangsschlüssel (`Bearer`-Token, Aufbau siehe unten). Hintergrund, Speicher und Browser-Ablauf: [plattform-anmeldung.md](plattform-anmeldung.md).
 
 ```
 App                          Lector                               Plattform
@@ -109,7 +73,7 @@ Der Protokolleintrag nennt den Grund, nie Code, Token oder Geheimnis.
 | HTTP | `error.code` | Grund |
 |---|---|---|
 | 400 | `invalid_request` | `challenge` fehlt oder hat das falsche Format, oder eine abweichende Rückkehradresse wurde verlangt (Fehler der App, daher JSON statt Fehler-Rückkehr) |
-| 404 | `not_found` | Modus `none` oder `paperless` |
+| 404 | `not_found` | Modus `none` |
 
 Ein 503 `platform_unavailable` gibt es beim Start nicht mehr; der Fall kommt als `error=platform_unavailable` zurück.
 
@@ -123,19 +87,19 @@ Content-Type: application/json
 { "code": "<Einmalcode>", "verifier": "<PKCE-code_verifier der App>" }
 ```
 
-Erfolg (200), wie `LoginOut` bei `POST /api/v1/login`:
+Erfolg (200):
 
 ```json
 { "token": "iTdDzNTIqcEcEr3...", "username": "sascha" }
 ```
 
-Lector vergleicht `S256(verifier)` zeitkonstant mit der `challenge` vom Start. Jeder Fehlschlag (unbekannter, abgelaufener oder bereits eingelöster Code, falscher Nachweis) antwortet gleich, damit nicht erkennbar wird, welche Angabe falsch war. Nach einem falschen Nachweis ist der Code verbraucht (und seine Sitzung gelöscht). Der Pfad ist von der Herkunftsprüfung ausgenommen, wie `POST /api/v1/login`.
+Lector vergleicht `S256(verifier)` zeitkonstant mit der `challenge` vom Start. Jeder Fehlschlag (unbekannter, abgelaufener oder bereits eingelöster Code, falscher Nachweis) antwortet gleich, damit nicht erkennbar wird, welche Angabe falsch war. Nach einem falschen Nachweis ist der Code verbraucht (und seine Sitzung gelöscht). Der Pfad ist von der Herkunftsprüfung ausgenommen (ein Browser sendet ihn nie selbst), verlangt dafür aber `Content-Type: application/json`.
 
 | HTTP | `error.code` | Grund |
 |---|---|---|
 | 401 | `invalid_credentials` | Einlösung fehlgeschlagen (Meldung: „Anmeldung fehlgeschlagen. Bitte Angaben prüfen.“) |
 | 415 / 422 | `invalid_request` | kein JSON bzw. Felder fehlen |
-| 404 | `not_found` | Modus `none` oder `paperless` |
+| 404 | `not_found` | Modus `none` |
 
 Der Schlüssel funktioniert anschließend wie jeder andere (`/api/v1/documents`, `/events`, Abmelden).
 
@@ -148,7 +112,7 @@ Authorization: Bearer <token>
 
 Antwort: 204 No Content
 
-Beendet genau diese Sitzung; andere Sitzungen derselben Person (z. B. im Browser) bleiben bestehen. In beiden Anmeldemodi (`paperless`, `oidc`) vorhanden, im Modus `none` 404. Im Modus `oidc` beendet es nur die Sitzung bei Lector, nicht die der Plattform.
+Beendet genau diese Sitzung; andere Sitzungen derselben Person (z. B. im Browser) bleiben bestehen. Im Anmeldemodus (`oidc`) vorhanden, im Modus `none` 404. Im Modus `oidc` beendet es nur die Sitzung bei Lector, nicht die der Plattform.
 
 ### Vorgänge (Dokumenten)
 
@@ -401,7 +365,7 @@ Ein Zugangsschlüssel ist eine signierte Variante der Sitzungskennung (`sid`). I
 token = TimestampSigner(session_secret, salt="lector-app-token").sign(sid)
 ```
 
-Der Schlüssel wird beim Login (`POST /api/v1/login`, im Modus `oidc` bei `POST /api/v1/login/exchange`) erzeugt und ist ein BASE64-kodierter String.
+Der Schlüssel wird bei der Anmeldung (`POST /api/v1/login/exchange`) erzeugt und ist ein BASE64-kodierter String.
 
 ### Gültigkeit
 
@@ -453,10 +417,7 @@ Der `code` ist für die Logik der App da (um auf verschiedene Fehler unterschied
 
 **Alle möglichen Codes:**
 
-- `invalid_credentials` (401)
-- `mfa_required` (401)
-- `paperless_unavailable` (503)
-- `throttled` (429)
+- `invalid_credentials` (401, nur bei fehlgeschlagener Einlösung des Einmalcodes)
 - `not_authenticated` (401)
 - `not_found` (404)
 - `not_blocked` (409)
@@ -476,16 +437,9 @@ Anfragen mit `Authorization: Bearer` sind von der Herkunftsprüfung ausgenommen.
 - **Browser-Einschränkung:** Ein Browser darf einen selbst gesetzten `Authorization`-Header an eine fremde Herkunft nur nach erfolgreichem CORS-Preflight senden. Der Dienst verweigert diesen Preflight.
 - **Tool:** Ein Command-Line-Tool (wie `curl`) hat ohnehin keine Herkunft.
 
-### Gemeinsame Drosselung (Rate-Limiting)
+### Drosselung
 
-Anmeldeversuche über die Schnittstelle und das HTML-Formular teilen sich dieselbe `LoginThrottle`:
-
-- **Fenster:** 15 Minuten (gleitend).
-- **Limit:** 5 Fehlversuche pro Client-IP oder pro Nutzername (kleingeschrieben), je nachdem, was zuerst erreicht wird.
-- **Was zählt:** `INVALID` (Passwort falsch, MFA-Code falsch), `MFA_REQUIRED`. **Nicht gezählt:** `OK`, `UNAVAILABLE` (Paperless offline).
-- **Parallele Versuche:** Werden wie Fehlversuche gezählt. Pro Nutzername läuft höchstens ein Versuch parallel.
-
-Ist ein Versuch reserviert aber die IP oder der Nutzername erreicht das Limit, wird der Versuch abgewiesen, bevor Paperless abgefragt wird.
+Lector prüft keine Passwörter und kennt daher keine Fehlversuch-Drosselung. Gebremst wird nur der Beginn der App-Anmeldung (`GET /api/v1/login/start`): höchstens 10 Starts je Client-IP in 10 Minuten, danach Rückkehr mit `error=throttled` (siehe [plattform-anmeldung.md](plattform-anmeldung.md)).
 
 ### Maskierung von NAS-Pfaden in der Ausgabe
 
@@ -500,9 +454,9 @@ Alle Freitexte in der Schnittstellen-Antwort (z. B. `error_message` von Fehlern,
 - Original in DB: `"Datei /data/lector/processed/scan.pdf konnte nicht gefunden werden"`
 - Ausgabe in API: `"Datei scan.pdf konnte nicht gefunden werden"`
 
-### Login-CSRF-Schutz
+### Schutz der Einlösung
 
-`POST /api/v1/login` verlangt `Content-Type: application/json`. Ein HTML-Formular kann diesen Content-Type nicht ohne CORS-Preflight senden. So wird verhindert, dass ein Angreifer von einer anderen Website aus heimlich einen Benutzer anmeldet.
+`POST /api/v1/login/exchange` verlangt `Content-Type: application/json`. Ein HTML-Formular kann diesen Content-Type nicht ohne CORS-Preflight senden. Zusätzlich ist der Einmalcode kurzlebig und an die beginnende App gebunden, sodass ein Angreifer von einer anderen Website aus keine Anmeldung unterschieben kann.
 
 ## Begrenzungen
 
@@ -541,10 +495,10 @@ Der Proxy muss den `Authorization`-Header durchreichen und ihn nicht selbst inte
 Im Modus `AUTH_MODE=none` (Standard für LAN-Betrieb) sind **auch die Schnittstellen-Routen vollständig offen**:
 
 - `/api/info` antwortet mit `"auth_mode": "none"`.
-- `/api/v1/login` und `/api/v1/logout` existieren nicht (404).
+- Die Anmelde- und Abmelde-Routen (`/api/v1/login/*`, `/api/v1/logout`) existieren nicht (404).
 - Alle übrigen Routen sind ohne Token erreichbar.
 
-**Niemals öffentlich so betreiben.** Dieser Modus ist nur für private Netzwerke gedacht, in denen alle Nutzer vertraut werden. Für einen öffentlichen Betrieb muss `AUTH_MODE=paperless` gesetzt sein.
+**Niemals öffentlich so betreiben.** Dieser Modus ist nur für private Netzwerke gedacht, in denen alle Nutzer vertraut werden. Für einen öffentlichen Betrieb muss `AUTH_MODE=oidc` gesetzt sein.
 
 ## Bekannte Grenzen
 

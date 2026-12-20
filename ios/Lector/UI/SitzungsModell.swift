@@ -11,15 +11,14 @@ import Observation
 final class SitzungsModell {
     private(set) var zustand: Sitzungszustand
     private(set) var serverAdresse: URL?
-    /// Zugangsmodus laut letzter Prüfung beim Dienst; `nil` = unbekannt (gilt wie `paperless`).
+    /// Zugangsmodus laut letzter Prüfung beim Dienst; `nil` oder `.unbekannt` = diese App-Version
+    /// kennt den Modus nicht (die Anmeldung zeigt dann nur den Hinweis zum Aktualisieren).
     private(set) var authModus: AuthModus?
     /// „Server wechseln“ läuft: Die Einrichtung ist offen, obwohl eine Adresse gespeichert ist.
     private(set) var einrichtungAktiv = false
     private(set) var laeuft = false
     /// Meldung für den Anmeldebildschirm; `nil`, wenn nichts anzuzeigen ist.
     private(set) var fehlermeldung: String?
-    /// Die letzte Ablehnung war „MFA-Code erforderlich“ (kein Fehler, sondern Aufforderung).
-    private(set) var mfaErforderlich = false
     /// Hinweis aus der Prüfung beim Start (falsche Version, kein Lector mehr unter der Adresse).
     private(set) var serverHinweis: String?
 
@@ -46,7 +45,7 @@ final class SitzungsModell {
     /// Im Modus `none` gibt es keine Anmeldung, auch ohne Schlüssel.
     var anmeldungNoetig: Bool { authModus != AuthModus.none && zustand == .anmeldungNoetig }
 
-    /// Abmelden bietet jeder Modus mit Anmeldung (`paperless`, `oidc`): Ohne Anmeldung gibt es nichts abzumelden.
+    /// Abmelden bietet jeder Modus mit Anmeldung (`oidc`): Ohne Anmeldung gibt es nichts abzumelden.
     var kannAbmelden: Bool { authModus != AuthModus.none }
 
     /// Folgt dem Zustand der Sitzung, bis das Modell verschwindet.
@@ -65,7 +64,6 @@ final class SitzungsModell {
         einrichtungAktiv = false
         serverHinweis = nil
         fehlermeldung = nil
-        mfaErforderlich = false
     }
 
     func einrichtungAbbrechen() {
@@ -96,27 +94,11 @@ final class SitzungsModell {
 
     // MARK: - Anmelden und Abmelden
 
-    func anmelden(nutzername: String, passwort: String, code: String) async {
-        guard !laeuft else { return }
-        laeuft = true
-        fehlermeldung = nil
-        mfaErforderlich = false
-        defer { laeuft = false }
-        do {
-            try await sitzung.anmelden(
-                nutzername: nutzername.trimmingCharacters(in: .whitespaces), passwort: passwort, code: code)
-        } catch {
-            mfaErforderlich = (error as? AnmeldeFehler) == .mfaErforderlich
-            fehlermeldung = Self.text(fuer: error)
-        }
-    }
-
     /// Modus `oidc`: Anmeldefenster der Plattform. Abbruch durch die Person lässt keine Meldung zurück.
     func anmeldenUeberPlattform() async {
         guard !laeuft else { return }
         laeuft = true
         fehlermeldung = nil
-        mfaErforderlich = false
         defer { laeuft = false }
         do {
             _ = try await sitzung.anmeldenUeberPlattform(web: webAnmeldung)
@@ -130,7 +112,6 @@ final class SitzungsModell {
         await sitzung.abmelden()
         zustand = await sitzung.zustand
         fehlermeldung = nil
-        mfaErforderlich = false
     }
 
     /// Beendet die Anmeldung beim bisherigen Server (Schlüssel weg) und öffnet die Einrichtung mit
@@ -151,12 +132,9 @@ final class SitzungsModell {
         }
     }
 
-    /// Die vier Ablehnungsgründe des Dienstes sind unterscheidbar (Spec „Die App meldet sich wie die Weboberfläche an“).
+    /// Texte der Anmeldefehler (Spec „Die App meldet sich wie die Weboberfläche an“).
     nonisolated static func anmeldetext(fuer fehler: AnmeldeFehler) -> String {
         switch fehler {
-        case .ungueltigeAnmeldedaten: "Anmeldung fehlgeschlagen. Bitte prüfe Nutzername und Passwort."
-        case .mfaErforderlich: "MFA-Code erforderlich. Bitte gib den Code deiner Authentifizierungs-App ein."
-        case .paperlessNichtErreichbar: "Paperless ist nicht erreichbar. Bitte versuche es später erneut."
         case .gebremst: "Zu viele Anmeldeversuche. Bitte warte einen Moment und versuche es dann erneut."
         case .keinNetz: "Keine Verbindung zum Lector-Dienst. Bitte prüfe das Netz und versuche es erneut."
         case .keineServeradresse: "Es ist noch keine Serveradresse eingerichtet."
@@ -166,9 +144,5 @@ final class SitzungsModell {
         case .plattformGedrosselt: "Zu viele Anmeldeversuche. Bitte später erneut versuchen."
         case .unerwartet: "Die Anmeldung ist gerade nicht möglich. Bitte versuche es später erneut."
         }
-    }
-
-    nonisolated static func eingabeGueltig(nutzername: String, passwort: String) -> Bool {
-        !nutzername.trimmingCharacters(in: .whitespaces).isEmpty && !passwort.isEmpty
     }
 }

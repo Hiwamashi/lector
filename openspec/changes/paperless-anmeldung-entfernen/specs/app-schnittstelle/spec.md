@@ -52,9 +52,9 @@ Sitzung MUSS im Anmeldemodus mit dem Status „nicht angemeldet“ (401) beantwo
 
 #### Scenario: Passwort-Anmeldung im Modus `oidc`
 
-- **WHEN** in einem beliebigen Modus die Anmeldung mit Nutzername und Passwort über die Schnittstelle
-  versucht wird
-- **THEN** antwortet der Dienst mit „nicht gefunden“ (404) und einem Fehlercode
+- **WHEN** eine Anmeldung mit Nutzername und Passwort über die Schnittstelle versucht wird
+- **THEN** gibt der Dienst keinen Zugangsschlüssel aus: ohne Sitzung antwortet er wie bei jedem
+  geschützten Bereich mit 401, mit Sitzung oder im Modus `none` mit „nicht gefunden“ (404)
 
 ### Requirement: Der Ereignisstrom ist für Clients der Schnittstelle nutzbar
 

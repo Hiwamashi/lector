@@ -151,7 +151,7 @@ struct UploadTests {
 struct TeilenModellTests {
     private func modell(
         _ quellen: [DateiQuelle], schluessel: String? = "k1", adresse: String? = "https://lector.example.de",
-        modus: AuthModus = .paperless, _ antworter: @escaping TransportAttrappe.Antworter
+        modus: AuthModus = .oidc, _ antworter: @escaping TransportAttrappe.Antworter
     ) -> (TeilenModell, TransportAttrappe) {
         let transport = TransportAttrappe(antworter)
         let store = SpeicherTokenStore(schluessel)

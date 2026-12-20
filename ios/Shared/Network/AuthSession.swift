@@ -1,6 +1,6 @@
 import Foundation
 
-/// Wo die Sitzung steht. Im Modus `paperless` entscheidet das darüber, ob die App die Anmeldung zeigt.
+/// Wo die Sitzung steht. Im Modus `oidc` entscheidet das darüber, ob die App die Anmeldung zeigt.
 enum Sitzungszustand: Equatable, Sendable {
     /// Ein Zugangsschlüssel liegt im Schlüsselspeicher.
     case angemeldet
@@ -8,11 +8,9 @@ enum Sitzungszustand: Equatable, Sendable {
     case anmeldungNoetig
 }
 
-/// Die vier Ablehnungsgründe der Anmeldung (D4) plus die Fälle, die der Client selbst kennt.
+/// Fehler der Anmeldung über die Plattform plus die Fälle, die der Client selbst kennt.
 enum AnmeldeFehler: Error, Equatable {
-    case ungueltigeAnmeldedaten
-    case mfaErforderlich
-    case paperlessNichtErreichbar
+    /// Der Dienst hat mit 429 `throttled` gebremst.
     case gebremst
     case keinNetz
     case keineServeradresse
@@ -79,44 +77,6 @@ actor AuthSession {
     /// Der Zugangsschlüssel, sofern vorhanden.
     func schluessel() -> String? {
         tokenStore.lesen()
-    }
-
-    // MARK: - Anmelden
-
-    /// Das Passwort und der MFA-Code werden nur gesendet, nie gespeichert.
-    func anmelden(nutzername: String, passwort: String, code: String?) async throws {
-        guard let basis = konfiguration.adresse else { throw AnmeldeFehler.keineServeradresse }
-        let bereinigt = code?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let request = try Anfrage.bauen(
-            basis: basis, methode: "POST", pfad: "/api/v1/login",
-            rumpf: LoginAnfrage(username: nutzername, password: passwort, code: bereinigt?.isEmpty == false ? bereinigt : nil),
-            zeitlimit: 20)
-
-        let daten: Data, antwort: HTTPURLResponse
-        do {
-            (daten, antwort) = try await Anfrage.uebertragen(request, ueber: transport)
-        } catch APIFehler.keinNetz {
-            throw AnmeldeFehler.keinNetz
-        }
-
-        if antwort.statusCode == 200 {
-            guard let login = try? JSONKodierung.decoder().decode(LoginAntwort.self, from: daten) else {
-                throw APIFehler.ungueltigeAntwort
-            }
-            try tokenStore.speichern(login.token)
-            zustand = .angemeldet
-            return
-        }
-        guard case .server(let status, let code, _) = Anfrage.fehler(status: antwort.statusCode, daten: daten) else {
-            throw AnmeldeFehler.unerwartet(status: antwort.statusCode)
-        }
-        switch code {
-        case .ungueltigeAnmeldedaten: throw AnmeldeFehler.ungueltigeAnmeldedaten
-        case .mfaErforderlich: throw AnmeldeFehler.mfaErforderlich
-        case .paperlessNichtErreichbar: throw AnmeldeFehler.paperlessNichtErreichbar
-        case .gebremst: throw AnmeldeFehler.gebremst
-        default: throw AnmeldeFehler.unerwartet(status: status)
-        }
     }
 
     // MARK: - Anmelden über die Plattform

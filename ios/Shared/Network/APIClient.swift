@@ -78,8 +78,6 @@ enum FehlerCode: String, Sendable, Equatable {
     case keineDateien = "no_files"
     case ungueltigeAnfrage = "invalid_request"
     case ungueltigeAnmeldedaten = "invalid_credentials"
-    case mfaErforderlich = "mfa_required"
-    case paperlessNichtErreichbar = "paperless_unavailable"
     case gebremst = "throttled"
     case unbekannt
 

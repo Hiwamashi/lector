@@ -46,8 +46,9 @@ nachvollziehbar als eine klare Meldung.
 
 **D2 Passwort-Endpunkte verschwinden, statt 404 zu liefern.**
 `POST /login` und `POST /api/v1/login` werden entfernt. Die Antwort folgt dann aus dem Routing:
-`POST /login` hat keine Route mehr (405 bzw. 404 je nach Methode und Pfad), `/api/v1/login` liefert
-das maschinenlesbare 404 der Schnittstelle. Der Ausnahmepfad für `/api/v1/login` in der
+`POST /login` hat keine Route mehr (405 bzw. 404 je nach Methode und Pfad), `/api/v1/login` ist kein offener
+Pfad mehr: ohne Sitzung antwortet die Zugangsprüfung mit 401, mit Sitzung oder im Modus `none`
+liefert das Routing 404. Der Ausnahmepfad für `/api/v1/login` in der
 Zugangsprüfung und der Origin-Prüfung entfällt; offen bleiben `/login` (GET), `/login/callback`,
 `/api/v1/login/start`, `/api/v1/login/exchange`, `/api/info`, `/healthz` und `/static`.
 *Alternative:* Routen behalten und 404 werfen. Verworfen: toter Code, den Tests weiter pflegen müssten.

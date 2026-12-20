@@ -10,7 +10,8 @@ import UIKit
 ///   eigene `UserDefaults`-Suite (bei jedem Start geleert).
 /// - `-UITEST_ADRESSE_GESETZT`: Die Serveradresse `https://lector.test` ist schon bestätigt.
 /// - `-UITEST_ANGEMELDET`: Ein Schlüssel liegt im Speicher (nur mit `-UITEST_ADRESSE_GESETZT` sinnvoll).
-/// - `-UITEST_AUTH_MODUS <none|paperless|oidc>`: Zugangsmodus der Attrappe, Vorgabe `paperless`.
+/// - `-UITEST_AUTH_MODUS <none|oidc>`: Zugangsmodus der Attrappe, Vorgabe `oidc`. Ein anderer Wert
+///   (z. B. `paperless`) gilt als unbekannter Modus.
 ///   Im Modus `oidc` kehrt das Anmeldefenster (`UITestWebAnmeldung`) sofort mit einem Code zurück,
 ///   außer mit `-UITEST_WEB_ABBRUCH`: Dann bricht die Person ab.
 /// - `-UITEST_LIVE`: Der Ereignisstrom der Attrappe meldet nach 5 s einen Zustandswechsel
@@ -88,9 +89,8 @@ struct UITestWebAnmeldung: WebAnmeldung {
 /// Der Lector-Dienst als Attrappe für die UI-Tests: antwortet nach Pfad und Eingabe, ohne Netz.
 ///
 /// - Host `kein-lector.test`: `/api/info` antwortet 404 (kein Lector).
-/// - Anmeldung: Passwort `falsch` → 401 `invalid_credentials`, `paperless-weg` → 503
-///   `paperless_unavailable`, `zu-viele` → 429 `throttled`. Nutzername `mfa-nutzer` verlangt den
-///   Code `123456`, sonst 401 `mfa_required` bzw. `invalid_credentials`. Alles andere gelingt.
+/// - Anmeldung: `POST /api/v1/login/exchange` löst nur den Code `attrappen-code` ein, sonst 401
+///   `invalid_credentials`. Die Passwort-Anmeldung `/api/v1/login` gibt es nicht (404).
 /// - `POST /api/v1/logout` → 204. Unbekannte Pfade → 404 `not_found`.
 ///
 /// - `GET /api/v1/documents`, `GET /api/v1/documents/{id}`, `POST …/release|discard`: die
@@ -122,8 +122,6 @@ struct UITestTransport: Transport {
         case ("GET", "/api/info"):
             if host == "kein-lector.test" { return antwort(404, #"{"detail":"Not Found"}"#, request) }
             return antwort(200, #"{"service":"lector","api_version":1,"auth_mode":"\#(authModus.rawValue)"}"#, request)
-        case ("POST", "/api/v1/login"):
-            return login(request)
         case ("POST", "/api/v1/login/exchange"):
             let rumpf = (request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] ?? [:]
             if rumpf["code"] as? String == "attrappen-code", rumpf["verifier"] is String {
@@ -162,25 +160,6 @@ struct UITestTransport: Transport {
         default:
             return nil
         }
-    }
-
-    private func login(_ request: URLRequest) -> (Data, HTTPURLResponse) {
-        let rumpf = (request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] ?? [:]
-        let nutzer = rumpf["username"] as? String ?? ""
-        let passwort = rumpf["password"] as? String ?? ""
-        let code = rumpf["code"] as? String
-
-        switch passwort {
-        case "falsch": return fehler(401, "invalid_credentials", "Anmeldung fehlgeschlagen.", request)
-        case "paperless-weg": return fehler(503, "paperless_unavailable", "Paperless ist nicht erreichbar.", request)
-        case "zu-viele": return fehler(429, "throttled", "Zu viele Versuche.", request)
-        default: break
-        }
-        if nutzer == "mfa-nutzer" {
-            if code == nil { return fehler(401, "mfa_required", "MFA-Code erforderlich.", request) }
-            if code != "123456" { return fehler(401, "invalid_credentials", "Anmeldung fehlgeschlagen.", request) }
-        }
-        return antwort(200, #"{"token":"attrappen-schluessel","username":"\#(nutzer)"}"#, request)
     }
 
     private func fehler(_ status: Int, _ code: String, _ meldung: String, _ request: URLRequest) -> (Data, HTTPURLResponse) {

@@ -21,7 +21,6 @@ from test_oidc import ISSUER, Plattform, _token
 from test_oidc_zugang import GEHEIMNIS, _cookie
 from test_oidc_zugang import _make_client as _make_mode_client
 from test_web import _setup_test_environment
-from test_web_auth import _make_client as _make_paperless_client
 
 import app.config
 import app.main
@@ -166,7 +165,9 @@ def test_post_login_gibt_es_im_modus_oidc_nicht(oidc):
         headers=EIGENE_HERKUNFT,
         follow_redirects=False,
     )
-    assert resp.status_code == 404
+    # Keine Route für POST /login mehr: 405 (der Pfad gilt nur für GET), nie eine Anmeldung.
+    assert resp.status_code in (404, 405)
+    assert "set-cookie" not in resp.headers
 
 
 def test_issuer_abweichung_steht_im_protokoll(oidc, platform, caplog):
@@ -305,7 +306,7 @@ def test_plattform_bei_rueckkehr_nicht_erreichbar(oidc, platform):
 
 
 def test_callback_ausserhalb_von_oidc_ist_404(tmp_path, monkeypatch):
-    with _make_paperless_client(tmp_path, monkeypatch) as (c, _app, _fake):
+    with _make_mode_client(tmp_path, monkeypatch, mode="none") as (c, _app):
         assert c.get("/login/callback?code=x&state=y", headers=HTML).status_code == 404
 
 
@@ -650,9 +651,8 @@ def test_unbekannter_code_und_fehlende_felder(oidc):
     assert ohne_json.status_code == 415
 
 
-@pytest.mark.parametrize("modus", ["paperless", "none"])
-def test_app_anmeldung_in_anderen_modi_ist_404(tmp_path, monkeypatch, modus):
-    with _make_mode_client(tmp_path, monkeypatch, mode=modus) as (c, _app):
+def test_app_anmeldung_im_modus_none_ist_404(tmp_path, monkeypatch):
+    with _make_mode_client(tmp_path, monkeypatch, mode="none") as (c, _app):
         start = c.get(f"/api/v1/login/start?challenge={CHALLENGE}")
         assert start.status_code == 404 and start.json()["error"]["code"] == "not_found"
         exchange = c.post("/api/v1/login/exchange", json={"code": "x", "verifier": "y"})
@@ -691,11 +691,16 @@ def test_selbstauskunft_im_modus_oidc(oidc):
     assert set(resp.json()) == {"service", "api_version", "auth_mode"}
 
 
-def test_passwort_anmeldung_im_modus_oidc_ist_404(oidc):
+def test_passwort_anmeldung_im_modus_oidc_ist_404(oidc, platform):
     c, _ = oidc
-    resp = c.post("/api/v1/login", json={"username": "sascha", "password": "pw"})
-    assert resp.status_code == 404
-    assert resp.json()["error"]["code"] == "not_found"
+    anmeldung = {"username": "sascha", "password": "pw"}
+    # Der Pfad ist kein offener Pfad mehr: ohne Sitzung greift die Zugangsprüfung (401).
+    ohne = c.post("/api/v1/login", json=anmeldung)
+    assert ohne.status_code == 401 and ohne.json()["error"]["code"] == "not_authenticated"
+    token = _einloesen(c, _app_anmelden(c, platform)).json()["token"]
+    resp = c.post("/api/v1/login", json=anmeldung, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code in (404, 405)
+    assert "token" not in resp.text
 
 
 def test_app_logout_beendet_nur_die_sitzung_des_schluessels(oidc, platform):

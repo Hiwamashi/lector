@@ -14,7 +14,7 @@ struct SitzungsModellTests {
     }
 
     private func aufbau(
-        schluessel: String? = nil, modus: AuthModus = .paperless, adresse: String? = "https://lector.example.de",
+        schluessel: String? = nil, modus: AuthModus = .oidc, adresse: String? = "https://lector.example.de",
         web: any WebAnmeldung = WebAbbruchAttrappe(),
         _ antworter: @escaping TransportAttrappe.Antworter = { _ in .leer(204) }
     ) -> Aufbau {
@@ -36,8 +36,8 @@ struct SitzungsModellTests {
         #expect(!aufbau().modell.einrichtungNoetig)
     }
 
-    @Test("Modus paperless ohne Schlüssel verlangt die Anmeldung, mit Schlüssel nicht")
-    func anmeldungPaperless() {
+    @Test("Modus oidc ohne Schlüssel verlangt die Anmeldung, mit Schlüssel nicht")
+    func anmeldungOidc() {
         #expect(aufbau().modell.anmeldungNoetig)
         #expect(!aufbau(schluessel: "k1").modell.anmeldungNoetig)
     }
@@ -69,52 +69,26 @@ struct SitzungsModellTests {
 
     // MARK: Anmeldung
 
-    @Test("Erfolgreiche Anmeldung speichert den Schlüssel und lässt keine Meldung stehen")
-    func anmeldenErfolg() async {
-        let a = aufbau { _ in .json(#"{"token":"neu","username":"anna"}"#) }
-        await a.modell.anmelden(nutzername: " anna ", passwort: "geheim", code: "")
-        #expect(a.store.lesen() == "neu")
-        #expect(a.modell.fehlermeldung == nil)
-        let rumpf = await a.transport.anfragen.first?.jsonRumpf
-        #expect(rumpf?["username"] as? String == "anna")
-    }
-
-    @Test("MFA-Pflicht: eigene Meldung, mfaErforderlich gesetzt; erneuter Versuch räumt ab")
-    func mfa() async {
-        let a = aufbau { r in
-            r.jsonRumpf?["code"] is NSNull ? .fehler(401, "mfa_required") : .json(#"{"token":"neu","username":"anna"}"#)
-        }
-        await a.modell.anmelden(nutzername: "anna", passwort: "geheim", code: "")
-        #expect(a.modell.mfaErforderlich)
-        #expect(a.modell.fehlermeldung?.contains("MFA-Code") == true)
-        #expect(a.store.lesen() == nil)
-        await a.modell.anmelden(nutzername: "anna", passwort: "geheim", code: "123456")
-        #expect(!a.modell.mfaErforderlich)
-        #expect(a.modell.fehlermeldung == nil)
-        #expect(a.store.lesen() == "neu")
-    }
-
-    @Test("Die vier Ablehnungsgründe haben vier verschiedene Texte")
-    func vierTexte() {
+    @Test("Die Fehlertexte der Plattform-Anmeldung und der Drosselung sind verschieden")
+    func anmeldetexte() {
         let texte = [
-            SitzungsModell.anmeldetext(fuer: .ungueltigeAnmeldedaten),
-            SitzungsModell.anmeldetext(fuer: .mfaErforderlich),
-            SitzungsModell.anmeldetext(fuer: .paperlessNichtErreichbar),
+            SitzungsModell.anmeldetext(fuer: .plattformAnmeldungFehlgeschlagen),
+            SitzungsModell.anmeldetext(fuer: .plattformNichtErreichbar),
+            SitzungsModell.anmeldetext(fuer: .plattformAbgelehnt),
             SitzungsModell.anmeldetext(fuer: .gebremst),
         ]
         #expect(Set(texte).count == 4)
         #expect(texte[0].contains("fehlgeschlagen"))
-        #expect(texte[1].contains("MFA-Code erforderlich"))
-        #expect(texte[2].contains("Paperless ist nicht erreichbar"))
+        #expect(texte[1].contains("nicht erreichbar"))
+        #expect(texte[2].contains("abgelehnt"))
         #expect(texte[3].contains("Zu viele"))
     }
 
-    @Test("Paperless nicht erreichbar wird nicht als falsche Anmeldedaten gemeldet")
-    func paperlessNichtErreichbar() async {
-        let a = aufbau { _ in .fehler(503, "paperless_unavailable") }
-        await a.modell.anmelden(nutzername: "anna", passwort: "geheim", code: "")
-        #expect(a.modell.fehlermeldung == SitzungsModell.anmeldetext(fuer: .paperlessNichtErreichbar))
-        #expect(!a.modell.mfaErforderlich)
+    @Test("Der frühere Modus paperless gilt als unbekannt, die Anmeldung bleibt nötig")
+    func modusPaperlessUnbekannt() {
+        let a = aufbau(modus: AuthModus(rawValue: "paperless"))
+        #expect(a.modell.authModus == .unbekannt("paperless"))
+        #expect(a.modell.anmeldungNoetig)
     }
 
     @Test("Übrige Fehlertexte: Netz, Keychain, ungültige Antwort, Abbruch")
@@ -123,13 +97,6 @@ struct SitzungsModellTests {
         #expect(try #require(SitzungsModell.text(fuer: KeychainFehler(status: -34018))).contains("nicht gespeichert"))
         #expect(try #require(SitzungsModell.text(fuer: APIFehler.ungueltigeAntwort)).contains("unerwartet"))
         #expect(SitzungsModell.text(fuer: CancellationError()) == nil)
-    }
-
-    @Test("Vorprüfung: Nutzername und Passwort nicht leer")
-    func vorpruefung() {
-        #expect(SitzungsModell.eingabeGueltig(nutzername: "anna", passwort: "x"))
-        #expect(!SitzungsModell.eingabeGueltig(nutzername: "  ", passwort: "x"))
-        #expect(!SitzungsModell.eingabeGueltig(nutzername: "anna", passwort: ""))
     }
 
     // MARK: Abmelden und Server wechseln
@@ -237,16 +204,16 @@ struct SitzungsModellTests {
 
     @Test("Prüfung beim Start: unbekannter Zugangsmodus fordert zum Aktualisieren auf und wird nicht übernommen")
     func startpruefungUnbekannterModus() async {
-        let a = aufbau(modus: .paperless) { _ in .json(#"{"service":"lector","api_version":1,"auth_mode":"magie"}"#) }
+        let a = aufbau(modus: .oidc) { _ in .json(#"{"service":"lector","api_version":1,"auth_mode":"magie"}"#) }
         await a.modell.serverPruefen()
         #expect(a.modell.serverHinweis?.contains("aktualisiere die App") == true)
-        #expect(a.modell.authModus == .paperless)
-        #expect(a.konfiguration.authModus == .paperless)
+        #expect(a.modell.authModus == .oidc)
+        #expect(a.konfiguration.authModus == .oidc)
     }
 
     @Test("Prüfung beim Start übernimmt einen geänderten Zugangsmodus")
     func startpruefungModus() async {
-        let a = aufbau(modus: .paperless) { _ in .json(#"{"service":"lector","api_version":1,"auth_mode":"none"}"#) }
+        let a = aufbau(modus: .oidc) { _ in .json(#"{"service":"lector","api_version":1,"auth_mode":"none"}"#) }
         await a.modell.serverPruefen()
         #expect(a.modell.authModus == AuthModus.none)
         #expect(a.konfiguration.authModus == AuthModus.none)

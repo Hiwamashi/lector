@@ -55,7 +55,7 @@ final class TeilenModell {
             .appendingPathComponent("teilen-\(UUID().uuidString)", isDirectory: true)
     }
 
-    /// Ohne Adresse oder (im Modus `paperless`) ohne Schlüssel wird nichts übergeben.
+    /// Ohne Adresse oder (in jedem Modus mit Anmeldung) ohne Schlüssel wird nichts übergeben.
     var voraussetzung: Voraussetzung {
         guard konfiguration.adresse != nil else { return .nichtEingerichtet }
         if konfiguration.authModus != AuthModus.none, tokenStore.lesen() == nil { return .nichtAngemeldet }
