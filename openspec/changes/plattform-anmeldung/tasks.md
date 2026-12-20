@@ -34,7 +34,7 @@
 - [x] 5.1 `DTOs.swift`: `AuthModus` um `oidc` erweitern, unbekannte Werte als eigener Fall statt Decodierfehler. Die Einrichtung fordert dann zum Aktualisieren auf. Prüfen: Unit-Test „Unbekannter Zugangsmodus“ in `LectorTests`.
 - [x] 5.2 URL-Schema `me.krinke.lector` in `ios/project.yml` (nur App-Target). Anmeldung per `ASWebAuthenticationSession` (PKCE-Paar erzeugen, Start-URL aus der gespeicherten Serveradresse, Callback auswerten, `/api/v1/login/exchange`, Schlüssel in die Keychain-Gruppe wie bisher). Abbruch durch die Person ohne Fehlermeldung. Prüfen: `AuthSessionTests` mit `TransportAttrappe` für Erfolg, Abbruch und abgelehnte Einlösung. `xcodegen` und der Build laufen durch.
 - [x] 5.3 Anmeldeansicht: im Modus `oidc` nur „Mit KIT-Plattform anmelden“, im Modus `paperless` das bisherige Formular. Prüfen: Die UI-Test-Startkonfiguration (`UITestStart.swift`) deckt beide Modi ab.
-- [ ] 5.4 Doku `feature-documentation/ios-app/einrichtung-und-anmeldung.md` (Modus `oidc`, URL-Schema, Ablauf). Neuen TestFlight-Build hochladen. Prüfen: Build in TestFlight verfügbar, Nummer in `prd/PROGRESS.md` notiert.
+- [x] 5.4 Doku `feature-documentation/ios-app/einrichtung-und-anmeldung.md` (Modus `oidc`, URL-Schema, Ablauf). Neuen TestFlight-Build hochladen. Prüfen: Build in TestFlight verfügbar, Nummer in `prd/PROGRESS.md` notiert. — *Build 0.1.0 (3) am 2026-12-20 hochgeladen („Upload succeeded“), in PROGRESS notiert.*
 
 ## 6. Rollout und Abnahme
 
