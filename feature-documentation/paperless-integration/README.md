@@ -53,6 +53,7 @@ Rechnungen `queued`. Die Prüfungen laufen in beiden Wegen gleich (siehe
 | [sync-und-aktionen.md](sync-und-aktionen.md) | `app/paperless_sync.py`, `app/sevdesk_export_checks.py`, Worker-Loop, UI-Routen |
 | [rechnungs-ui.md](rechnungs-ui.md) | Rechnungs-UI: Export-Übersicht, Dokumentdatum, Spalten-Sortierung, Dokumentvorschau |
 | [empfaenger-zuordnung.md](empfaenger-zuordnung.md) | Empfänger pro Dokument (select-Feld) + KI-Vorschlag inkl. IT-Wahrscheinlichkeit (`app/recipient_llm.py`) |
+| [archiv.md](archiv.md) | `app/main.py` (Routen `/archiv`, `/fragment/archiv`), `app/paperless_sync.py` (`list_archive`), `app/paperless.py` (`search_documents` mit Filtern), `app/templates/archive.html` | Archiv: alle Paperless-Dokumente mit Suche, Filtern, Sortierung, Seiten und Seitenleiste, lesend |
 | [dokumentansicht.md](dokumentansicht.md) | `app/main.py` (Routen `/paperless/{id}`, Vorschau-Proxy, Seitenleiste), `app/paperless_sync.py` (`load_document_view`, Namens-Cache), `app/static/app.js` (Seitenleiste) | Dokumentansicht eines Paperless-Dokuments als Seite und Seitenleiste, lesend bis auf Lector-Angaben |
 | [scan-verknuepfung.md](scan-verknuepfung.md) | `app/paperless_link.py` (Job), `app/paperless.py` (`find_documents`), `app/pipeline.py` (`mark_consumed`), `app/main.py` (`/documents/{id}/original`, `_document_context`), `app/worker.py` (Task `paperless-link`) | Verknüpfung Lector-Vorgang ↔ Paperless-Dokument über die SHA-256-Prüfsumme, Altbestand über Dateinamen, Original-Vorschau, Vorgangsleiste, Filter „Nicht in Paperless“ |
 

@@ -15,7 +15,7 @@ den Listen“).
 
 Lector zeigt ein Paperless-Dokument lesend: Vorschau, Metadaten und Notizen. Die Ansicht gibt es
 als eigene Seite `/paperless/{paperless_id}` und als Seitenleiste neben den Listen Rechnungen,
-Empfänger und Dokumente. Ist ein Vorgang der Dokumente-Liste mit seinem Paperless-Dokument verknüpft,
+Empfänger, Archiv und Eingang (die frühere Dokumente-Liste). Ist ein Vorgang der Dokumente-Liste mit seinem Paperless-Dokument verknüpft,
 bettet die Vorgangsansicht dieselbe Darstellung ein (siehe „Einbettung in die Vorgangsansicht“).
 Sie gilt für jedes Dokument, das Lectors Paperless-Token lesen darf, nicht
 nur für Rechnungen.
@@ -90,7 +90,8 @@ Die Listen öffnen die Leiste serverseitig, wenn `?doc=` gesetzt ist (`_list_pan
 |---|---|---|
 | `GET /invoices?doc=<paperless_id>` | Paperless-ID | Dokumentansicht (Rechnungsbereich, wenn vorhanden) |
 | `GET /empfaenger?doc=<paperless_id>` | Paperless-ID | Dokumentansicht |
-| `GET /?doc=<lector_dokument_id>` | Lector-Dokument-ID | Vorgangsleiste (`partials/document_panel.html`) aus `GET /fragment/documents/{id}`: Kopf, Verlauf und darunter die eingebettete Paperless-Ansicht oder das lokale Original. Siehe „Einbettung in die Vorgangsansicht“ |
+| `GET /archiv?doc=<paperless_id>` | Paperless-ID | Dokumentansicht (siehe [archiv.md](archiv.md)) |
+| `GET /?doc=<lector_dokument_id>` (Eingang) | Lector-Dokument-ID | Vorgangsleiste (`partials/document_panel.html`) aus `GET /fragment/documents/{id}`: Kopf, Verlauf und darunter die eingebettete Paperless-Ansicht oder das lokale Original. Siehe „Einbettung in die Vorgangsansicht“ |
 
 Ein unbekannter Schlüssel lässt die Leiste zu, die Liste bleibt vollständig. Ist Paperless beim
 Öffnen nicht erreichbar, bleibt die Liste bedienbar und die Leiste zeigt den Hinweis „Paperless ist

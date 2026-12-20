@@ -1181,3 +1181,22 @@ ein bis zwei Stunden springen, falls sie bisher in UTC standen.
 **Rollout (2026-12-21):** Image aus Merge `f043115` (PR #37) läuft auf dem NAS, `/healthz` 200. Die
 Uhrzeiten waren schon vorher in Ortszeit (unverändert nach dem Rollout); `tzdata` sichert das jetzt
 unabhängig vom Basis-Image ab.
+
+## Archiv aller Paperless-Dokumente (Change `dokument-archiv`) — umgesetzt, Rollout offen
+
+Neuer Bereich **Archiv** (`/archiv`, nur mit Paperless-Anbindung): alle lesbaren Paperless-Dokumente mit
+Volltextsuche, Filtern (Korrespondent, Dokumenttyp, Tags alle, Zeitraum), Sortierung, Seiten (50) und
+Seitenleiste wie in den übrigen Listen; Einträge aus Lector-Vorgängen tragen den Link „Aus Lector“.
+Die Navigation heißt jetzt **Eingang** (frühere „Dokumente“, Adresse `/` unverändert) und **Archiv**.
+Paperless filtert, sortiert und zählt; es gibt keinen Spiegel in SQLite. Doku:
+`feature-documentation/paperless-integration/archiv.md`. Die Anpassung von `PRODUCT.md` und `CLAUDE.md`
+(Task 3.1) und der Rollout (3.3) sind separat.
+
+**Stand:** pytest 1200 grün (20 neue in `tests/test_archiv.py`), `ruff` sauber. Offen: Rollout (Merge,
+Image-Build, Komodo) und Sichtprüfung im Browser (Hell/Dunkel, Handybreite). Hinweis: Der Rücksprunglink
+„← Alle Dokumente“ in der Vorgangsansicht trägt noch den alten Namen.
+
+Bekannt: Wie die Empfänger-Liste lädt das Archiv bei jedem Live-Ereignis die aktuelle Seite neu aus
+Paperless (auch mit Volltextsuche). Bei großen Beständen ggf. auf reines Nachladen der
+Seitenleiste umstellen. Die Sichtprüfung in Hell- und Dunkelmodus und auf Handybreite steht mit dem
+Rollout an.

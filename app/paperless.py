@@ -211,11 +211,21 @@ class PaperlessClient:
         query: str | None = None,
         ordering: str = "-created",
         missing_field_id: int | None = None,
+        correspondent_id: int | None = None,
+        document_type_id: int | None = None,
+        tag_ids: list[int] | None = None,
+        created_from: str | None = None,
+        created_to: str | None = None,
     ) -> DocumentPage:
         """Liefert eine einzelne, paginierte Seite der Dokumentliste.
 
         ``missing_field_id`` filtert über ``custom_field_query`` auf Dokumente, bei denen das
         angegebene Custom Field NICHT gesetzt ist (Operator ``exists=false``).
+
+        Die übrigen Filter gehören dem Archiv und reichen unverändert an Paperless durch:
+        Korrespondent und Dokumenttyp je eine ID, ``tag_ids`` mit allen Tags (``tags__id__all``),
+        ``created_from``/``created_to`` als ISO-Datum (``YYYY-MM-DD``, beide Grenzen inklusive).
+        Ohne diese Angaben bleibt die Anfrage dieselbe wie zuvor.
         """
         params: dict[str, object] = {
             "page": page,
@@ -228,6 +238,16 @@ class PaperlessClient:
             params["custom_field_query"] = json.dumps(
                 ["AND", [[missing_field_id, "exists", False]]]
             )
+        if correspondent_id is not None:
+            params["correspondent__id__in"] = str(correspondent_id)
+        if document_type_id is not None:
+            params["document_type__id__in"] = str(document_type_id)
+        if tag_ids:
+            params["tags__id__all"] = ",".join(str(t) for t in tag_ids)
+        if created_from:
+            params["created__date__gte"] = created_from
+        if created_to:
+            params["created__date__lte"] = created_to
         resp = await self._client.get("/api/documents/", params=params)
         resp.raise_for_status()
         data = resp.json()

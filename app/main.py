@@ -91,7 +91,7 @@ from .oidc_flow import (
     sign_state_cookie,
 )
 from .paperless_link import PaperlessLinker
-from .paperless_sync import PaperlessSync, _parse_paperless_date
+from .paperless_sync import ARCHIVE_SORTS, PaperlessSync, _parse_paperless_date
 from .recovery import _find_in_processed, resolve_stale_processing
 from .repository import Repository
 from .sevdesk_export_checks import ExportStatus
@@ -427,6 +427,14 @@ templates.env.globals["match_state_labels"] = MATCH_STATE_LABELS
 templates.env.globals["recipient_status_labels"] = RECIPIENT_STATUS_LABELS
 templates.env.globals["static_url"] = static_url
 
+# Anzeigenamen der Archiv-Sortierungen (Werte siehe paperless_sync.ARCHIVE_SORTS).
+ARCHIVE_SORT_LABELS = {
+    "-created": "Datum, neueste zuerst",
+    "created": "Datum, älteste zuerst",
+    "-added": "Zuletzt hinzugefügt",
+    "title": "Titel A–Z",
+}
+
 
 def _auth_user(request: Request) -> str | None:
     """Angemeldeter Nutzername für die Topbar; ``None`` im Modus `none` und ohne Sitzung."""
@@ -435,6 +443,15 @@ def _auth_user(request: Request) -> str | None:
 
 
 templates.env.globals["auth_user"] = _auth_user
+
+
+def _archive_enabled(request: Request) -> bool:
+    """Ob die Navigation das Archiv zeigt: nur mit Paperless-Anbindung (``view_enabled``)."""
+    sync = getattr(request.app.state, "sync", None)
+    return bool(sync and sync.view_enabled)
+
+
+templates.env.globals["archive_enabled"] = _archive_enabled
 
 
 def _reject_startup(problems: list[str]) -> None:
@@ -2253,6 +2270,157 @@ async def recipient_suggest(
         back=back,
     )
     return RedirectResponse(target, status_code=303)
+
+
+# ---- Archiv: alle Paperless-Dokumente (Change dokument-archiv) ----------------------
+
+
+def _int_or_none(raw: str | None) -> int | None:
+    """Ganze Zahl >= 1 aus einem Adressparameter; alles andere gilt als nicht gesetzt (D3)."""
+    try:
+        value = int((raw or "").strip())
+    except ValueError:
+        return None
+    return value if value >= 1 else None
+
+
+def _iso_date_or_none(raw: str | None) -> str | None:
+    """``YYYY-MM-DD`` aus einem Adressparameter; ein ungültiges Datum gilt als nicht gesetzt."""
+    text = (raw or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return None
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return text
+
+
+async def _archive_context(
+    request: Request,
+    *,
+    page: str | None,
+    q: str | None,
+    korrespondent: str | None,
+    typ: str | None,
+    tag: list[str],
+    von: str | None,
+    bis: str | None,
+    sort: str | None,
+    doc: str | None,
+) -> dict:
+    """Kontext von Archivseite und Zeilen-Fragment; ungültige Parameter werden verworfen."""
+    sync: PaperlessSync = request.app.state.sync
+    search = (q or "").strip() or None
+    created_from = _iso_date_or_none(von)
+    created_to = _iso_date_or_none(bis)
+    result = await sync.list_archive(
+        page=_int_or_none(page) or 1,
+        query=search,
+        correspondent=_int_or_none(korrespondent),
+        document_type=_int_or_none(typ),
+        tag_ids=[t for t in map(_int_or_none, tag) if t is not None],
+        created_from=created_from,
+        created_to=created_to,
+        sort=sort or ARCHIVE_SORTS[0],
+    )
+    # Die wirksamen Filter (ohne Seite und Leiste) bilden die Adresse von Pager, Fragment und
+    # Neuladen; der Standard bleibt unsichtbar, damit geteilte Links kurz sind.
+    params: list[tuple[str, str]] = []
+    if search:
+        params.append(("q", search))
+    if result.correspondent is not None:
+        params.append(("korrespondent", str(result.correspondent)))
+    if result.document_type is not None:
+        params.append(("typ", str(result.document_type)))
+    params.extend(("tag", str(t)) for t in result.tag_ids)
+    if created_from:
+        params.append(("von", created_from))
+    if created_to:
+        params.append(("bis", created_to))
+    if result.sort != ARCHIVE_SORTS[0]:
+        params.append(("sort", result.sort))
+
+    def page_url(base: str, number: int) -> str:
+        return f"{base}?{urlencode([*params, ('page', str(number))])}"
+
+    return {
+        "rows": result.rows,
+        "count": result.count,
+        "page": result.page,
+        "total_pages": result.total_pages,
+        "correspondents": result.correspondents,
+        "document_types": result.document_types,
+        "tags": result.tags,
+        "filters": {
+            "q": search or "",
+            "korrespondent": result.correspondent,
+            "typ": result.document_type,
+            "tags": result.tag_ids,
+            "von": created_from or "",
+            "bis": created_to or "",
+            "sort": result.sort,
+        },
+        "filtered": any(key != "sort" for key, _ in params),
+        "sorts": ARCHIVE_SORT_LABELS,
+        "prev_url": page_url("/archiv", result.page - 1) if result.page > 1 else None,
+        "next_url": (
+            page_url("/archiv", result.page + 1) if result.page < result.total_pages else None
+        ),
+        "fragment_url": page_url("/fragment/archiv", result.page),
+        # Seitenleiste: die Liste selbst setzt die Anbindung voraus.
+        "panel_enabled": True,
+        "current_doc": _int_or_none(doc),
+    }
+
+
+@app.get("/archiv", response_class=HTMLResponse)
+async def archive(
+    request: Request,
+    page: str | None = Query(None),
+    q: str | None = Query(None),
+    korrespondent: str | None = Query(None),
+    typ: str | None = Query(None),
+    tag: Annotated[list[str] | None, Query()] = None,
+    von: str | None = Query(None),
+    bis: str | None = Query(None),
+    sort: str | None = Query(None),
+    doc: str | None = Query(None),
+):
+    sync: PaperlessSync = request.app.state.sync
+    if not sync.view_enabled:
+        return HTMLResponse("Nicht gefunden", status_code=404)
+    ctx = await _archive_context(
+        request,
+        page=page, q=q, korrespondent=korrespondent, typ=typ, tag=tag or [],
+        von=von, bis=bis, sort=sort, doc=doc,
+    )  # fmt: skip
+    ctx.update(await _list_panel_context(request, "paperless", ctx["current_doc"]))
+    return templates.TemplateResponse(request, "archive.html", ctx)
+
+
+@app.get("/fragment/archiv", response_class=HTMLResponse)
+async def archive_fragment(
+    request: Request,
+    page: str | None = Query(None),
+    q: str | None = Query(None),
+    korrespondent: str | None = Query(None),
+    typ: str | None = Query(None),
+    tag: Annotated[list[str] | None, Query()] = None,
+    von: str | None = Query(None),
+    bis: str | None = Query(None),
+    sort: str | None = Query(None),
+    doc: str | None = Query(None),
+):
+    sync: PaperlessSync = request.app.state.sync
+    if not sync.view_enabled:
+        return HTMLResponse("", status_code=404)
+    ctx = await _archive_context(
+        request,
+        page=page, q=q, korrespondent=korrespondent, typ=typ, tag=tag or [],
+        von=von, bis=bis, sort=sort, doc=doc,
+    )  # fmt: skip
+    return templates.TemplateResponse(request, "partials/archive_rows.html", ctx)
 
 
 @app.get("/events")

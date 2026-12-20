@@ -285,6 +285,44 @@ class RecipientRow:
 
 
 @dataclass
+class ArchiveRow:
+    """Zeile des Archivs: Live-Daten aus Paperless mit aufgelösten Namen.
+
+    ``lector_document_id`` ist der jüngste Lector-Vorgang zu diesem Dokument, ``None`` bei
+    Dokumenten, die nie durch Lector liefen.
+    """
+
+    paperless_id: int
+    title: str
+    correspondent: str | None
+    document_type: str | None
+    tags: list[str]
+    document_date: datetime | None
+    lector_document_id: int | None = None
+
+
+@dataclass
+class ArchivePage:
+    """Eine Archivseite samt den Auswahllisten der Filter und den wirksamen Filterwerten.
+
+    Unbekannte IDs und Sortierwerte sind schon verworfen (Design D3); die Auswahllisten
+    (``(id, name)``, nach Namen sortiert) stammen aus den gecachten Namenslisten.
+    """
+
+    rows: list[ArchiveRow]
+    count: int
+    page: int
+    total_pages: int
+    correspondents: list[tuple[int, str]]
+    document_types: list[tuple[int, str]]
+    tags: list[tuple[int, str]]
+    correspondent: int | None
+    document_type: int | None
+    tag_ids: list[int]
+    sort: str
+
+
+@dataclass
 class OcrToken:
     """Ein erkanntes Text-Token mit Bounding-Box in normalisierten Seitenkoordinaten (0..1)."""
 

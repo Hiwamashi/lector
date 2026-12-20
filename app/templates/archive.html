@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Archiv — Lector{% endblock %}
+{% block container_class %}{% if panel_open %} has-panel{% endif %}{% endblock %}
+{% block content %}
+<h1>Archiv</h1>
+
+<form class="filters archive-filters" method="get" action="/archiv">
+  <input type="search" name="q" value="{{ filters.q }}" placeholder="Titel und Inhalt durchsuchen…"
+         aria-label="Archiv im Volltext durchsuchen" />
+  <select name="korrespondent" aria-label="Korrespondent">
+    <option value="">Alle Korrespondenten</option>
+    {% for cid, name in correspondents %}
+    <option value="{{ cid }}" {% if filters.korrespondent == cid %}selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+  </select>
+  <select name="typ" aria-label="Dokumenttyp">
+    <option value="">Alle Dokumenttypen</option>
+    {% for tid, name in document_types %}
+    <option value="{{ tid }}" {% if filters.typ == tid %}selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+  </select>
+  <label class="date-filter">Von
+    <input type="date" name="von" value="{{ filters.von }}" />
+  </label>
+  <label class="date-filter">Bis
+    <input type="date" name="bis" value="{{ filters.bis }}" />
+  </label>
+  <select name="sort" aria-label="Sortierung">
+    {% for key, label in sorts.items() %}
+    <option value="{{ key }}" {% if filters.sort == key %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  {% if tags %}
+  <details class="tag-filter" {% if filters.tags %}open{% endif %}>
+    <summary>Tags{% if filters.tags %} ({{ filters.tags|length }}){% endif %}</summary>
+    <fieldset class="filter-chips">
+      <legend class="visually-hidden">Tags (alle gewählten müssen gesetzt sein)</legend>
+      {% for tid, name in tags %}
+      <label class="chip">
+        <input type="checkbox" name="tag" value="{{ tid }}" {% if tid in filters.tags %}checked{% endif %} />
+        {{ name }}
+      </label>
+      {% endfor %}
+    </fieldset>
+  </details>
+  {% endif %}
+  <button type="submit">Suchen</button>
+  {% if filtered %}<a class="link" href="/archiv">Filter zurücksetzen</a>{% endif %}
+</form>
+
+<p class="muted">{{ count }} {{ "Dokument" if count == 1 else "Dokumente" }}</p>
+
+<div class="table-scroll">
+<table class="history" data-fragment="{{ fragment_url }}">
+  <thead>
+    <tr>
+      <th>Datum</th>
+      <th>Titel</th>
+      <th class="col-secondary">Korrespondent</th>
+      <th class="col-secondary">Dokumenttyp</th>
+      <th class="col-secondary">Tags</th>
+      <th>Herkunft</th>
+    </tr>
+  </thead>
+  <tbody id="archive-body">
+    {% include "partials/archive_rows.html" %}
+  </tbody>
+</table>
+</div>
+
+<nav class="pager">
+  {% if prev_url %}<a class="link" href="{{ prev_url }}">← Zurück</a>{% endif %}
+  <span class="muted">Seite {{ page }} / {{ total_pages }}</span>
+  {% if next_url %}<a class="link" href="{{ next_url }}">Weiter →</a>{% endif %}
+</nav>
+
+{% include "partials/panel_aside.html" %}
+{% endblock %}

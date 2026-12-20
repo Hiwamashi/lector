@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ doc.original_filename }} — Lector{% endblock %}
 {% block content %}
-<a class="link back" href="/">← Alle Dokumente</a>
+<a class="link back" href="/">← Eingang</a>
 <div id="detail" data-fragment="/fragment/documents/{{ doc.id }}{% if ask %}?ask=1{% endif %}">
   {% include "partials/document_panel.html" %}
 </div>
