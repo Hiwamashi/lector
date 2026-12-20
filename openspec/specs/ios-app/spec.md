@@ -50,30 +50,28 @@ ohne verschlüsselte Verbindung MUSS die App ablehnen, außer sie verweist ins l
 Im Modus `oidc` MUSS die App die Anmeldung über die Plattform in einem Anmeldefenster des
 Systems anbieten, wie in `plattform-anmeldung` geregelt. Sie DARF dabei weder Anmeldedaten
 abfragen noch Plattform-Schlüssel erhalten. Bricht die Person ab, MUSS die App ohne Fehlermeldung
-zur Anmeldung zurückkehren. Im Modus `paperless` MUSS die App eine Anmeldung mit Nutzername,
-Passwort und einem optionalen MFA-Code anbieten. Sie MUSS die vier Ablehnungsgründe des Dienstes unterscheidbar
-anzeigen: Anmeldung fehlgeschlagen, MFA-Code erforderlich, Paperless nicht erreichbar und
-vorübergehend gebremst. Den erhaltenen Zugangsschlüssel MUSS die App ausschließlich im
+zur Anmeldung zurückkehren. Eine Anmeldung mit Nutzername und Passwort DARF die App in keinem Modus
+anbieten. Den erhaltenen Zugangsschlüssel MUSS die App ausschließlich im
 geschützten Schlüsselspeicher des Geräts aufbewahren, sodass nur die App und ihre
-Teilen-Erweiterung ihn lesen können. Passwort und MFA-Code DARF die App NICHT speichern. Im
+Teilen-Erweiterung ihn lesen können. Im
 Modus `none` DARF die App keine Anmeldung verlangen.
 
 #### Scenario: Anmeldung mit MFA
 
-- **WHEN** eine Person Nutzername, Passwort und gültigen MFA-Code eines Paperless-Kontos
-  eingibt
-- **THEN** ist die App angemeldet und zeigt die Historie
+- **WHEN** das Konto der Person bei der Plattform einen zweiten Faktor verlangt
+- **THEN** fragt die Plattform ihn im Anmeldefenster ab, und die App ist danach angemeldet, ohne
+  selbst einen MFA-Code abgefragt zu haben
 
 #### Scenario: MFA-Code vergessen
 
-- **WHEN** die Anmeldung ohne MFA-Code mit dem Grund „MFA-Code erforderlich“ abgelehnt wird
-- **THEN** fordert die App ausdrücklich zur Eingabe des MFA-Codes auf, und Nutzername und
-  Passwort bleiben eingetragen
+- **WHEN** die App im Modus `oidc` die Anmeldung zeigt
+- **THEN** enthält sie weder Felder für Nutzername und Passwort noch für einen MFA-Code, sondern
+  nur den Weg über die Plattform
 
 #### Scenario: Paperless nicht erreichbar
 
-- **WHEN** die Anmeldung mit dem Grund „Paperless nicht erreichbar“ abgelehnt wird
-- **THEN** meldet die App diesen Grund und nicht falsche Anmeldedaten
+- **WHEN** Paperless nicht erreichbar ist und sich eine Person in der App anmeldet
+- **THEN** gelingt die Anmeldung über die Plattform trotzdem
 
 #### Scenario: Anmeldung über die Plattform
 
