@@ -10,12 +10,46 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 from dataclasses import field as dc_field
+from urllib.parse import unquote
 
 import httpx
 
 log = logging.getLogger("lector.paperless")
+
+_DISPOSITION_PARAM = re.compile(
+    r';\s*(?P<key>[A-Za-z0-9_.*-]+)\s*=\s*(?:"(?P<quoted>(?:[^"\\]|\\.)*)"|(?P<token>[^;]*))'
+)
+
+
+def filename_from_disposition(disposition: str, fallback: str) -> str:
+    """Dateiname aus ``Content-Disposition``, ``filename*`` (RFC 5987) vor ``filename``.
+
+    Paperless schickt beide Parameter, etwa
+    ``attachment; filename="a.pdf"; filename*=utf-8''a.pdf``. Fehlt jeder Name oder ist der
+    kodierte unlesbar, gilt ``fallback``. Herkunft: JAC-Fork von Lector (Change
+    `fork-rueckfluss`).
+    """
+    params: dict[str, str] = {}
+    for m in _DISPOSITION_PARAM.finditer(disposition or ""):
+        value = m.group("quoted")
+        value = re.sub(r"\\(.)", r"\1", value) if value is not None else m.group("token")
+        params.setdefault(m.group("key").lower(), value.strip())
+    extended = params.get("filename*", "")
+    # Form nach RFC 5987: Zeichensatz'Sprache'Wert; die Sprache darf leer sein oder fehlen.
+    if extended.count("'") >= 2:
+        charset, _, rest = extended.partition("'")
+        _, _, encoded = rest.partition("'")
+        try:
+            name = unquote(encoded, encoding=charset or "utf-8", errors="strict")
+        except (LookupError, UnicodeDecodeError):
+            name = ""
+        if name.strip():
+            return name.strip()
+    name = params.get("filename", "")
+    return name if name else fallback
 
 # Paperless-Datentyp je Rückschrieb-Feld.
 CF_TYPE_STRING = "string"
@@ -271,10 +305,9 @@ class PaperlessClient:
             f"/api/documents/{doc_id}/download/", params={"original": "true"}
         )
         resp.raise_for_status()
-        filename = f"{doc_id}.bin"
-        disposition = resp.headers.get("Content-Disposition", "")
-        if "filename=" in disposition:
-            filename = disposition.split("filename=", 1)[1].strip('"; ')
+        filename = filename_from_disposition(
+            resp.headers.get("Content-Disposition", ""), f"{doc_id}.bin"
+        )
         return resp.content, filename
 
     async def download_preview(self, doc_id: int) -> tuple[bytes, str]:

@@ -1164,3 +1164,16 @@ grün, Release-Build ok. Review ohne wichtige Befunde. PR #35 gemerged, Image `9
 (`/api/info` `oidc`, `POST /api/v1/login` 401, `POST /login` 405, Browser-Anmeldung per SSO).
 Build 0.1.0 (4) am 2026-12-20 zu TestFlight hochgeladen und von Sascha auf dem iPhone bestätigt.
 Change archiviert als `2026-12-20-paperless-anmeldung-entfernen`.
+
+## Rückfluss aus dem JAC-Fork (Change `fork-rueckfluss`) — umgesetzt, Rollout offen
+
+Drei kleine Fehlerbehebungen aus dem JAC-Fork (Herkunft in den Docstrings vermerkt):
+Dateiname aus `Content-Disposition` (`filename*` vor `filename`, Ersatzname `<id>.bin`; betrifft den
+SevDesk-Beleg-Upload und die E-Rechnungs-Erkennung per `.xml`), `OcrPermanentError` (Document AI
+`InvalidArgument` führt sofort zu `failed`, ohne Wiederholversuche; übrige Fehler bleiben
+wiederholbar) und Ortszeit über `app/zeit.py` mit `tzdata` als Laufzeitabhängigkeit (kein
+`astimezone()` ohne Zone mehr in `app/`, Anzeigen und Verlaufsmeldungen in Zone aus `TZ`).
+
+**Stand:** pytest 1178 grün, `ruff` sauber. Offen: Rollout (Merge, Image-Build, Komodo) und die
+Prüfung, ob eine Uhrzeit im Verlauf der Ortszeit entspricht; Uhrzeiten können nach dem Rollout um
+ein bis zwei Stunden springen, falls sie bisher in UTC standen.

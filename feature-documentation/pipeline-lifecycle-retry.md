@@ -26,6 +26,12 @@ in [paperless-integration/scan-verknuepfung.md](paperless-integration/scan-verkn
 - Solange `attempt_count < RETRY_MAX`: `schedule_retry(RETRY_DELAY_MINUTES)` setzt
   `next_retry_at` und Status zurück auf `pending`; Event `retry_scheduled`.
 - Sonst: Original `move_into(error)`, Status `failed` mit `error_message`, Event `failed`.
+- **Dauerhafte Ablehnung:** Wirft die Engine `OcrPermanentError` (Document AI: `InvalidArgument`,
+  HTTP 400, ungültige oder nicht verarbeitbare Eingabe), plant `_handle_failure` keinen Retry,
+  sondern geht sofort den Weg der erreichten Versuchsgrenze (Original nach `error`, `failed`,
+  Event `failed`). Die Meldung sagt, dass Wiederholen nicht hilft. Zeitüberschreitung,
+  Kontingent, Serverfehler, Netz und `PermissionDenied` bleiben wiederholbar.
+- Der Zeitpunkt des nächsten Versuchs erscheint in Ortszeit (`app/zeit.py`, Zone aus `TZ`).
 - Mit Defaults `RETRY_MAX=3` ⇒ Versuche 1+2 planen Retry, Versuch 3 schlägt endgültig fehl.
 - **Kein** manueller Retry-Button (PRD §3.1).
 

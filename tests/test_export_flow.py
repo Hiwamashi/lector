@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from app.config import Settings
+from app.girocode import PaymentData
 from app.models import (
     GiroStatus,
     InvoiceEventType,
@@ -588,3 +589,81 @@ async def test_mehrfachexport_fuenf_rechnungen_eine_dublette(tmp_path):
     assert "V9" in skipped.message and skipped.reasons
     assert len(fake.saved) == 4
     assert repo.get_invoice(ids[2]).sevdesk_status == SevdeskStatus.NONE
+
+
+# ---- Dateiname aus Content-Disposition (Change fork-rueckfluss) -----------------
+
+BEIDE_FORMEN = 'attachment; filename="a.xml"; filename*=utf-8\'\'a.xml'
+
+
+class _RealDownload(Fake):
+    """Fake mit dem echten `download_original` des Clients gegen einen Paperless-Mock."""
+
+    def __init__(self, disposition: str, content: bytes = b"%PDF-1.4"):
+        super().__init__()
+        headers = {"Content-Disposition": disposition} if disposition else {}
+        self._client = httpx.AsyncClient(
+            base_url="http://p",
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(200, content=content, headers=headers)
+            ),
+        )
+        self.uploads: list[tuple] = []
+
+    download_original = PaperlessClient.download_original
+
+    async def upload_temp_file(self, content, filename, mime="application/pdf"):
+        self.uploads.append((filename, mime))
+        return "temp.pdf"
+
+
+async def test_sevdesk_upload_nutzt_sauberen_dateinamen_und_mime(tmp_path):
+    sync, repo, _ = _make(tmp_path)
+    fake = _RealDownload(
+        'attachment; filename="Rechnung Gr?nwald.pdf"; '
+        "filename*=utf-8''Rechnung%20Gr%C3%BCnwald.pdf"
+    )
+    sync._paperless = lambda: fake  # type: ignore[method-assign]
+    sync._sevdesk = lambda: fake  # type: ignore[method-assign]
+    inv = repo.upsert_invoice(paperless_id=1, title="R", correspondent="X")
+
+    outcome = await sync.export_invoice(inv)
+
+    assert outcome.status == ExportStatus.EXPORTED
+    assert fake.uploads == [("Rechnung Grünwald.pdf", "application/pdf")]
+
+
+async def test_sevdesk_upload_ohne_namen_nutzt_ersatznamen(tmp_path):
+    sync, repo, _ = _make(tmp_path)
+    fake = _RealDownload("")
+    sync._paperless = lambda: fake  # type: ignore[method-assign]
+    sync._sevdesk = lambda: fake  # type: ignore[method-assign]
+    inv = repo.upsert_invoice(paperless_id=7, title="R", correspondent="X")
+
+    outcome = await sync.export_invoice(inv)
+
+    assert outcome.status == ExportStatus.EXPORTED
+    assert fake.uploads[0][0] == "7.bin"
+
+
+@pytest.mark.parametrize(
+    "header", [BEIDE_FORMEN, 'attachment; filename="a.xml"', "attachment; filename*=utf-8''a.xml"]
+)
+async def test_einvoice_erkennung_per_endung_mit_beiden_header_formen(
+    tmp_path, monkeypatch, header
+):
+    sync, _, _ = _make(tmp_path)
+    fake = _RealDownload(header, content=b"<xml/>")
+    aufrufe: list[bytes] = []
+
+    def _xml(data):
+        aufrufe.append(data)
+        return PaymentData(creditor_name="X", iban="DE02120300000000202051", amount=1.0)
+
+    monkeypatch.setattr("app.paperless_sync.extract_from_einvoice_xml", _xml)
+
+    pdata, source = await sync._extract_payment(fake, _doc(1), {})
+
+    assert aufrufe == [b"<xml/>"]
+    assert source == "einvoice"
+    assert pdata.iban == "DE02120300000000202051"

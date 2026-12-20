@@ -3,10 +3,13 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from google.api_core import exceptions as gexc
+from PIL import Image
 
+from app.config import Settings
 from app.models import OcrPage, OcrToken, ocr_pages_from_payload, ocr_pages_to_payload
-from app.ocr.base import RateLimiter, chunked
-from app.ocr.documentai import document_to_pages
+from app.ocr.base import OcrPermanentError, RateLimiter, chunked
+from app.ocr.documentai import DocumentAiAdapter, document_to_pages
 
 
 def test_chunked_splits_correctly():
@@ -127,3 +130,39 @@ def test_payload_rejects_broken_data(broken):
         ocr_pages_from_payload(broken)
 
 
+class _FailingClient:
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+
+    def process_document(self, request):
+        raise self._error
+
+
+def _adapter_with(error: Exception) -> DocumentAiAdapter:
+    adapter = DocumentAiAdapter(Settings(_env_file=None))
+    adapter._client = _FailingClient(error)
+    adapter._processor_name = "projects/p/locations/eu/processors/x"
+    return adapter
+
+
+def test_invalid_argument_becomes_permanent_error():
+    adapter = _adapter_with(gexc.InvalidArgument("Dokument nicht lesbar"))
+    with pytest.raises(OcrPermanentError, match="Wiederholen hilft nicht"):
+        adapter._process_chunk([Image.new("RGB", (10, 10))])
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        gexc.ServiceUnavailable("weg"),
+        gexc.DeadlineExceeded("zu langsam"),
+        gexc.ResourceExhausted("Kontingent"),
+        gexc.InternalServerError("kaputt"),
+        gexc.PermissionDenied("Konfiguration"),
+    ],
+)
+def test_other_errors_stay_retryable(error):
+    adapter = _adapter_with(error)
+    with pytest.raises(type(error)) as caught:
+        adapter._process_chunk([Image.new("RGB", (10, 10))])
+    assert not isinstance(caught.value, OcrPermanentError)

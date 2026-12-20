@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 
+from google.api_core.exceptions import InvalidArgument
 from PIL import Image
 
 from ..config import Settings
@@ -15,6 +16,7 @@ from ..models import OcrPage, OcrResult, OcrToken
 from .base import (
     ChunkStore,
     OcrAdapter,
+    OcrPermanentError,
     ProgressCallback,
     RateLimiter,
     chunked,
@@ -131,7 +133,15 @@ class DocumentAiAdapter(OcrAdapter):
         self._ensure_client()
         raw = documentai.RawDocument(content=_pages_to_tiff(pages), mime_type="image/tiff")
         request = documentai.ProcessRequest(name=self._processor_name, raw_document=raw)
-        response = self._client.process_document(request=request)
+        try:
+            response = self._client.process_document(request=request)
+        except InvalidArgument as exc:
+            # HTTP 400: Die Engine lehnt genau diesen Inhalt ab. Alle anderen Fehler
+            # (Zeitüberschreitung, Kontingent, Serverfehler, Berechtigung) bleiben wiederholbar.
+            raise OcrPermanentError(
+                f"Document AI lehnt das Dokument als ungültige Eingabe ab, ein Wiederholen "
+                f"hilft nicht: {exc}"
+            ) from exc
         return response.document
 
     def process(

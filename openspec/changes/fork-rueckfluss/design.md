@@ -64,6 +64,10 @@ bleibt.
   `InvalidArgument` gilt als dauerhaft; Tests decken die übrigen Klassen als wiederholbar ab. Ein
   falsch eingestufter Vorgang lässt sich wie jeder andere durch erneutes Einwerfen der Datei neu
   verarbeiten.
+- [Document AI meldet einen Konfigurationsfehler (z. B. falsch formatierte Prozessor-ID) als
+  `InvalidArgument`; dann landen eingehende Dateien sofort im Fehlerordner statt nach drei Versuchen]
+  → Die Startprüfung erkennt fehlende Angaben; ein Formatfehler fällt beim ersten Dokument auf.
+  Betroffene Dateien lassen sich aus dem Fehlerordner erneut einwerfen.
 - [Uhrzeiten springen nach dem Rollout um eine bzw. zwei Stunden] → gewollt, falls sie bisher in UTC
   standen. Im Rollout einmal prüfen und in PROGRESS notieren.
 - [Geänderter Dateiname ändert das Verhalten der E-Rechnungs-Erkennung im Rechnungs-Sync] → Die
