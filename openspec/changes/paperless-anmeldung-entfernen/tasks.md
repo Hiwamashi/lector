@@ -24,7 +24,7 @@
 
 ## 4. Rollout und Abschluss
 
-- [ ] 4.1 Merge nach `main`, Image-Build abwarten; in Komodo die Rückfall-Bemerkung zu `AUTH_MODE: paperless` aus der Compose-Datei entfernen und `lector` neu ausrollen. Prüfen: `/api/info` meldet `oidc`, `/healthz` 200, `POST /api/v1/login` ohne Sitzung 401 (kein Schlüssel), Anmeldung im Browser per Plattform klappt.
+- [x] 4.1 Merge nach `main`, Image-Build abwarten; in Komodo die Rückfall-Bemerkung zu `AUTH_MODE: paperless` aus der Compose-Datei entfernen und `lector` neu ausrollen. Prüfen: `/api/info` meldet `oidc`, `/healthz` 200, `POST /api/v1/login` ohne Sitzung 401 (kein Schlüssel), Anmeldung im Browser per Plattform klappt. — *Erledigt 2026-12-20: Image aus Merge `9f458b6` ausgerollt, Rückfall-Bemerkung entfernt; `/api/info` `oidc`, `/healthz` 200, `POST /api/v1/login` 401, `POST /login` 405, Browser-Anmeldung per SSO klappt.*
 - [ ] 4.2 Build 0.1.0 (4) zu TestFlight hochladen und auf dem iPhone kurz prüfen (Anmeldung, Teilen). Prüfen: Build-Nummer in `prd/PROGRESS.md`.
 - [x] 4.3 `CLAUDE.md` (Modi `none`/`oidc`, kein Rückfall), `prd/PROGRESS.md` nachziehen, `graphify update .` ausführen. Prüfen: `rg -n "paperless" CLAUDE.md` nennt `AUTH_MODE=paperless` nicht mehr als Option.
 
