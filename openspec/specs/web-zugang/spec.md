@@ -10,11 +10,14 @@ der Dienst auch öffentlich erreichbar betrieben werden kann.
 
 ### Requirement: Der Zugangsmodus wird über `AUTH_MODE` gewählt
 
-Der Dienst MUSS zwei Zugangsmodi kennen, wählbar über `AUTH_MODE`: `none` (ohne Anmeldung)
-und `paperless` (Anmeldung über Paperless). Fehlt die Angabe, MUSS `none` gelten. Ein
-unbekannter Wert MUSS den Start mit einer Begründung verhindern. Bei `paperless` MUSS
-`PAPERLESS_URL` gesetzt sein, unabhängig davon, ob die übrigen Paperless-Funktionen
-eingeschaltet sind. Diese Prüfungen folgen denselben Regeln wie die übrige Startprüfung.
+Der Dienst MUSS drei Zugangsmodi kennen, wählbar über `AUTH_MODE`: `none` (ohne Anmeldung),
+`oidc` (Anmeldung über die Plattform, siehe `plattform-anmeldung`) und `paperless` (Anmeldung
+über Paperless, nur noch für den Übergang). `oidc` und `paperless` heißen im Folgenden
+Anmeldemodi. Fehlt die Angabe, MUSS `none` gelten. Ein unbekannter Wert MUSS den Start mit
+einer Begründung verhindern. Bei `paperless` MUSS `PAPERLESS_URL` gesetzt sein, unabhängig
+davon, ob die übrigen Paperless-Funktionen eingeschaltet sind. Bei `oidc` MÜSSEN `OIDC_ISSUER`,
+`OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` und `LECTOR_PUBLIC_URL` gesetzt sein, und Aussteller
+wie öffentliche Adresse MÜSSEN verschlüsselt erreichbar sein (`https`). Diese Prüfungen folgen denselben Regeln wie die übrige Startprüfung.
 Insbesondere MÜSSEN alle Beanstandungen gemeinsam gemeldet werden.
 
 #### Scenario: Ohne Angabe läuft der Dienst anmeldefrei
@@ -32,6 +35,18 @@ Insbesondere MÜSSEN alle Beanstandungen gemeinsam gemeldet werden.
 - **WHEN** der Dienst mit `AUTH_MODE=paperless` und leerem `PAPERLESS_URL` gestartet wird,
   während die übrigen Paperless-Funktionen ausgeschaltet sind
 - **THEN** startet er nicht und nennt `PAPERLESS_URL` als beanstandete Angabe
+
+#### Scenario: Anmeldung über die Plattform mit unvollständiger Angabe
+
+- **WHEN** der Dienst mit `AUTH_MODE=oidc` gestartet wird und `OIDC_CLIENT_SECRET` leer sowie
+  `LECTOR_PUBLIC_URL` mit `http://` angegeben ist
+- **THEN** startet er nicht und nennt beide Angaben gemeinsam als beanstandet
+
+#### Scenario: Anmeldung über die Plattform ohne Paperless-Adresse
+
+- **WHEN** der Dienst mit `AUTH_MODE=oidc`, vollständigen OIDC-Angaben und leerem `PAPERLESS_URL`
+  gestartet wird, während die übrigen Paperless-Funktionen ausgeschaltet sind
+- **THEN** startet er
 
 ### Requirement: Die Anmeldung wird von Paperless geprüft
 
@@ -94,17 +109,18 @@ Sitzungen MÜSSEN unabhängig von der Erreichbarkeit von Paperless gültig bleib
 - **THEN** bleibt sie angemeldet, und alle Bereiche, die Paperless nicht benötigen, bleiben
   bedienbar
 
-### Requirement: Im Modus `paperless` ist die Oberfläche nur nach Anmeldung zugänglich
+### Requirement: In einem Anmeldemodus ist die Oberfläche nur nach Anmeldung zugänglich
 
-Im Modus `paperless` MUSS jeder Bereich des Dienstes eine gültige Sitzung verlangen,
+In jedem Anmeldemodus MUSS jeder Bereich des Dienstes eine gültige Sitzung verlangen,
 einschließlich nachgeladener Seitenteile, des Ereignisstroms für Live-Aktualisierungen, des
 Datei-Uploads, aller Aktionen und der App-Schnittstelle. Ohne Anmeldung zugänglich bleiben
 MÜSSEN ausschließlich:
 
 - der Health-Endpunkt
 - die statischen Ressourcen (Stylesheets, Skripte, Symbole)
-- die Anmeldeseite selbst
-- die Selbstauskunft und die Anmeldung der App-Schnittstelle
+- die Anmeldeseite selbst und, im Modus `oidc`, die Rückkehradresse der Plattform-Anmeldung
+- die Selbstauskunft und die Anmeldung der App-Schnittstelle (im Modus `oidc` deren Beginn
+  und die Einlösung des Einmalcodes)
 
 Eine Sitzung kann durch das Sitzungsmerkmal der Weboberfläche oder durch einen
 Zugangsschlüssel nachgewiesen werden. Eine automatisch erzeugte Schnittstellenbeschreibung
@@ -137,7 +153,7 @@ DARF in keinem Modus abrufbar sein.
 
 #### Scenario: Health-Endpunkt ohne Sitzung
 
-- **WHEN** der Health-Endpunkt im Modus `paperless` ohne Sitzung abgefragt wird
+- **WHEN** der Health-Endpunkt in einem Anmeldemodus ohne Sitzung abgefragt wird
 - **THEN** antwortet er wie ohne Zugangsschutz
 
 #### Scenario: Schnittstellenbeschreibung
@@ -168,7 +184,8 @@ Browser ein formal gültiges Sitzungsmerkmal vorzeigt. Sitzungen MÜSSEN einen N
 Dienstes überstehen. Ändert der Betreiber das Sitzungsgeheimnis (`LECTOR_SECRET_KEY`),
 MÜSSEN alle bestehenden Sitzungen ungültig werden. Ist kein Sitzungsgeheimnis konfiguriert,
 MUSS der Dienst beim ersten Start eines erzeugen und dauerhaft neben seiner Datenbank
-aufbewahren.
+aufbewahren. Jede Sitzung MUSS den Anmeldemodus kennen, in dem sie entstanden ist. Startet der
+Dienst in einem anderen Modus, MÜSSEN die Sitzungen aus dem bisherigen Modus ungültig werden.
 
 #### Scenario: Regelmäßige Nutzung
 
@@ -196,9 +213,20 @@ aufbewahren.
 - **WHEN** der Dienst mit einem anderen `LECTOR_SECRET_KEY` neu startet
 - **THEN** ist jede zuvor ausgestellte Sitzung ungültig
 
+#### Scenario: Wechsel des Anmeldemodus
+
+- **WHEN** der Dienst nach Betrieb mit `AUTH_MODE=paperless` mit `AUTH_MODE=oidc` neu startet
+- **THEN** ist jede Sitzung und jeder Zugangsschlüssel aus der Paperless-Anmeldung ungültig, und
+  der nächste Aufruf führt zur Plattform-Anmeldung
+
+#### Scenario: Rückfall auf die Paperless-Anmeldung
+
+- **WHEN** der Dienst nach Betrieb mit `AUTH_MODE=oidc` wieder mit `AUTH_MODE=paperless` startet
+- **THEN** ist jede über die Plattform eröffnete Sitzung ungültig
+
 ### Requirement: Eine Person kann sich abmelden
 
-Im Modus `paperless` MUSS die Oberfläche auf jeder Seite eine Möglichkeit zum Abmelden
+In jedem Anmeldemodus MUSS die Oberfläche auf jeder Seite eine Möglichkeit zum Abmelden
 anbieten. Nach dem Abmelden MUSS die bisherige Sitzung beim Dienst selbst ungültig sein,
 auch für jede Kopie ihres Sitzungsmerkmals. Andere Sitzungen derselben Person (z. B. auf
 einem anderen Gerät) MÜSSEN davon unberührt bleiben. Im Modus `none` DARF keine
@@ -206,7 +234,7 @@ Abmeldemöglichkeit angezeigt werden.
 
 #### Scenario: Abmelden
 
-- **WHEN** eine angemeldete Person sich abmeldet
+- **WHEN** eine angemeldete Person sich im Modus `paperless` abmeldet
 - **THEN** landet sie auf der Anmeldeseite, und weitere Aufrufe verlangen eine neue Anmeldung
 
 #### Scenario: Kopiertes Sitzungsmerkmal nach dem Abmelden
@@ -219,6 +247,12 @@ Abmeldemöglichkeit angezeigt werden.
 
 - **WHEN** eine Person auf zwei Geräten angemeldet ist und sich auf einem abmeldet
 - **THEN** bleibt sie auf dem anderen Gerät angemeldet
+
+#### Scenario: Abmelden im Modus `oidc`
+
+- **WHEN** eine angemeldete Person sich im Modus `oidc` abmeldet
+- **THEN** ist ihre Sitzung beim Dienst ungültig, und es geht weiter, wie in
+  `plattform-anmeldung` geregelt
 
 ### Requirement: Das Sitzungsmerkmal ist gegen Mitlesen und Fremdzugriff geschützt
 
@@ -242,12 +276,12 @@ Angabe MUSS es auch über unverschlüsselte Verbindungen funktionieren.
 
 ### Requirement: Zustandsändernde Anfragen müssen von der eigenen Oberfläche stammen
 
-Im Modus `paperless` MUSS der Dienst jede zustandsändernde Anfrage (Anmelden, Abmelden,
+In jedem Anmeldemodus MUSS der Dienst jede zustandsändernde Anfrage (Anmelden, Abmelden,
 Upload und alle Aktionen) ablehnen, deren Herkunftsangabe des Browsers nicht auf die eigene
 Adresse des Dienstes verweist oder fehlt. Das gilt auch für Anfragen von anderen Adressen
 derselben übergeordneten Domain (z. B. eine Schwester-Subdomain), weil der Browser das
 Sitzungsmerkmal dorthin ebenfalls mitschickt. Ausgenommen sind Anfragen, die ihre Sitzung
-durch einen Zugangsschlüssel nachweisen, sowie die Anmeldung über die App-Schnittstelle. Ein
+durch einen Zugangsschlüssel nachweisen, sowie die Anmeldung über die App-Schnittstelle einschließlich der Einlösung des Einmalcodes. Ein
 Browser schickt beides nicht von sich aus mit. Der Dienst DARF fremden Websites nicht
 erlauben, Anfragen mit Zugangsschlüssel aus dem Browser heraus zu stellen.
 
