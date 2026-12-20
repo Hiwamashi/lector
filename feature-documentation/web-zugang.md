@@ -9,12 +9,29 @@
 
 ## Zweck
 
-Der Dienst kann in zwei Zugangsmodi betrieben werden:
+Der Dienst kann in drei Zugangsmodi betrieben werden:
 
-- **`AUTH_MODE=none`** (Standard): Weboberfläche vollständig offen, wie bisheriger LAN-Betrieb. Alle Routen sind ohne Anmeldung erreichbar.
-- **`AUTH_MODE=paperless`**: Weboberfläche erfordert Anmeldung über ein gültiges Paperless-Konto. Ermöglicht öffentlichen Betrieb hinter einem HTTPS-Proxy.
+- **`AUTH_MODE=none`** (Standard): Weboberfläche vollständig offen, wie bisheriger LAN-Betrieb. Alle Routen sind ohne Anmeldung erreichbar. Die Pfade der Anmeldung (`/login`, `/login/callback`, `/api/v1/login*`) gibt es nicht (404).
+- **`AUTH_MODE=oidc`**: Weboberfläche und App erfordern Anmeldung über die KIT-Plattform (OpenID Connect). Lector nimmt keine Passwörter an. Ablauf, Endpunkte und Fehlerbilder: [plattform-anmeldung.md](plattform-anmeldung.md).
+- **`AUTH_MODE=paperless`**: Weboberfläche erfordert Anmeldung über ein gültiges Paperless-Konto. Ermöglicht öffentlichen Betrieb hinter einem HTTPS-Proxy. Bleibt als Rückfall erhalten, bis die Plattform-Anmeldung abgenommen ist.
 
-Die Anmeldung selbst wird gegen die Paperless-REST-API (`POST {PAPERLESS_URL}/api/token/`) geprüft. Lector speichert den von Paperless zurückgegebenen Token **nicht**; stattdessen wird eine eigene, signierte Sitzung (Cookie `lector_session`) erzeugt.
+In beiden Anmeldemodi (`oidc`, `paperless`) gilt dieselbe Sitzungsschicht: eigene, signierte Sitzung (Cookie `lector_session`, Zeile in `web_sessions`), Herkunftsprüfung, Zugangsschlüssel der App, Security-Header. Nur wer die Person bestätigt, unterscheidet sich. Jede Sitzung trägt ihre Herkunft (`web_sessions.auth_source`: `paperless` | `oidc`); beim Start löscht Lector alle Sitzungen, deren Herkunft nicht zum aktiven Modus passt (bei `none` alle). Ein Moduswechsel verlangt daher eine neue Anmeldung, ein Rückfall kann keine alten Sitzungen wiederbeleben.
+
+Die folgenden Abschnitte beschreiben die Anmeldung im Modus `paperless` und die gemeinsame Sitzungsschicht. Im Modus `paperless` wird gegen die Paperless-REST-API (`POST {PAPERLESS_URL}/api/token/`) geprüft; Lector speichert den von Paperless zurückgegebenen Token **nicht**, stattdessen wird eine eigene, signierte Sitzung (Cookie `lector_session`) erzeugt.
+
+### Unterschiede im Modus `oidc`
+
+| | `paperless` | `oidc` |
+|---|---|---|
+| `GET /login` | Formular | Weiterleitung zur Plattform (State-Cookie `lector_oidc`) |
+| `POST /login` | prüft gegen Paperless | 404 |
+| `GET /login/callback` | 404 | Rückkehr von der Plattform |
+| `POST /logout` | 303 auf `/login` | 303 auf die Abmeldeseite der Plattform, sonst Seite „Abgemeldet“ |
+| `POST /api/v1/login` | Anmeldung der App mit Passwort | 404 |
+| `/api/v1/login/start`, `/exchange` | 404 | vermittelte App-Anmeldung |
+| `LoginThrottle` | aktiv | nicht beteiligt (keine Passwörter) |
+
+`/login/callback`, `/api/v1/login/start` und `/api/v1/login/exchange` sind in beiden Anmeldemodi für die Zugangsprüfung offen; im Modus `paperless` antworten die Routen selbst mit 404 (kein 401).
 
 ## Anmeldungsablauf
 
@@ -275,8 +292,9 @@ Im Betrieb gegen `https://paperless.nerd-wg.eu` bestätigt (2026-10-12): Die Anm
 | `app/repository.py` | `create_web_session()`, `get_web_session()`, `touch_web_session()`, `delete_web_session()`, `purge_web_sessions()` (Repository-Schicht). |
 | `app/retention.py` | `purge_web_sessions()` — Aufräum-Wrapper. |
 | `app/worker.py` | Stündliche `_retention_loop()` für `purge_web_sessions()`. |
-| `app/templates/login.html` | Anmeldeseite (Formulare, Meldungen, HTTP-Warnung). |
-| `app/templates/base.html` | Anmeldestatus + Abmelde-Button (nur bei `AUTH_MODE=paperless`). |
+| `app/templates/login.html` | Anmeldeseite (Formular im Modus `paperless`; im Modus `oidc` nur Hinweis und Link zum Neuversuch; HTTP-Warnung). |
+| `app/templates/base.html` | Anmeldestatus + Abmelde-Button (in beiden Anmeldemodi mit Sitzung). |
+| `app/oidc.py`, `app/oidc_flow.py`, `app/templates/login_weiter.html`, `app/templates/abgemeldet.html` | Plattform-Anmeldung, siehe [plattform-anmeldung.md](plattform-anmeldung.md). |
 | `app/static/app.js` | Umleitung zu `/login` bei `401`, Status-Check bei SSE-Fehler. |
 
 ## Abhängigkeiten

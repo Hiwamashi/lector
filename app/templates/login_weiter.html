@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block title %}Angemeldet — Lector{% endblock %}
+
+{# Meta-Refresh statt 302 (design.md D3): Die Navigation startet auf dieser Seite und gilt damit
+   als same-site, erst dann geht das Strict-Sitzungs-Cookie mit. CSP-konform (kein Skript). #}
+{% block head_extra %}<meta http-equiv="refresh" content="0;url={{ target }}" />{% endblock %}
+
+{% block topnav %}{% endblock %}
+{% block appjs %}{% endblock %}
+
+{% block content %}
+<h1>Angemeldet</h1>
+<p class="muted">Die Anmeldung war erfolgreich. Die Weiterleitung folgt gleich.</p>
+<p><a class="link" href="{{ target }}">Weiter zu Lector</a></p>
+{% endblock %}

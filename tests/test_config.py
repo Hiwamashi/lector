@@ -549,6 +549,140 @@ def test_load_session_secret_im_modus_none_ohne_datei(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+# --- Plattform-Anmeldung (AUTH_MODE=oidc, Change plattform-anmeldung) ------------------
+
+_OIDC_VOLLSTAENDIG = dict(
+    AUTH_MODE="oidc",
+    OIDC_ISSUER="https://login.example.test/application/o/lector/",
+    OIDC_CLIENT_ID="lector-client",
+    OIDC_CLIENT_SECRET="platzhalter-kein-echtes-geheimnis",
+    LECTOR_PUBLIC_URL="https://lector.example.test",
+)
+
+
+def test_oidc_standardwerte_und_redirect_uri():
+    s = Settings(_env_file=None)
+    assert (s.oidc_issuer, s.oidc_client_id, s.oidc_client_secret) == ("", "", "")
+    assert s.lector_public_url == ""
+    s = Settings(_env_file=None, **_OIDC_VOLLSTAENDIG)
+    assert s.auth_mode == "oidc"
+    assert s.oidc_redirect_uri == "https://lector.example.test/login/callback"
+    s = Settings(_env_file=None, **{**_OIDC_VOLLSTAENDIG, "LECTOR_PUBLIC_URL": "https://x.test/"})
+    assert s.oidc_redirect_uri == "https://x.test/login/callback"
+
+
+def test_validate_settings_oidc_unvollstaendig_meldet_beide_beanstandungen_gemeinsam(tmp_path):
+    s = _vollstaendige_documentai_settings(
+        tmp_path,
+        **{
+            **_OIDC_VOLLSTAENDIG,
+            "OIDC_CLIENT_SECRET": "",
+            "LECTOR_PUBLIC_URL": "http://lector.example.test",
+        },
+    )
+    problems = validate_settings(s)
+    assert len(problems) == 2
+    meldung = "\n".join(problems)
+    assert "OIDC_CLIENT_SECRET ist leer" in meldung
+    assert "LECTOR_PUBLIC_URL muss mit https:// beginnen" in meldung
+    assert "AUTH_MODE=oidc" in meldung
+
+
+def test_validate_settings_oidc_alles_leer_nennt_alle_vier_angaben(tmp_path):
+    s = _vollstaendige_documentai_settings(tmp_path, AUTH_MODE="oidc")
+    meldung = "\n".join(validate_settings(s))
+    for name in ("OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "LECTOR_PUBLIC_URL"):
+        assert f"{name} ist leer" in meldung
+    # Leere Angaben erzeugen keine zusätzliche https-Beanstandung.
+    assert "https://" not in meldung
+
+
+def test_validate_settings_oidc_issuer_ohne_https_wird_beanstandet(tmp_path):
+    s = _vollstaendige_documentai_settings(
+        tmp_path, **{**_OIDC_VOLLSTAENDIG, "OIDC_ISSUER": "http://login.example.test/"}
+    )
+    problems = validate_settings(s)
+    assert len(problems) == 1 and "OIDC_ISSUER muss mit https://" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "adresse",
+    [
+        "https://lector.example.test/lector",
+        "https://lector.example.test/?a=1",
+        "https://lector.example.test/#x",
+        "https://lector.example.test/a/b/",
+    ],
+)
+def test_validate_settings_oidc_public_url_mit_pfad_query_fragment_wird_beanstandet(
+    tmp_path, adresse
+):
+    s = _vollstaendige_documentai_settings(
+        tmp_path, **{**_OIDC_VOLLSTAENDIG, "LECTOR_PUBLIC_URL": adresse}
+    )
+    problems = validate_settings(s)
+    assert len(problems) == 1 and "LECTOR_PUBLIC_URL darf keinen Pfad" in problems[0]
+
+
+@pytest.mark.parametrize("adresse", ["https://lector.example.test", "https://lector.example.test/"])
+def test_validate_settings_oidc_public_url_ohne_pfad_oder_mit_schraegstrich_ist_gueltig(
+    tmp_path, adresse
+):
+    s = _vollstaendige_documentai_settings(
+        tmp_path, **{**_OIDC_VOLLSTAENDIG, "LECTOR_PUBLIC_URL": adresse}
+    )
+    assert validate_settings(s) == []
+
+
+def test_validate_settings_oidc_public_url_meldet_mehrere_beanstandungen_gemeinsam(tmp_path):
+    s = _vollstaendige_documentai_settings(
+        tmp_path,
+        **{
+            **_OIDC_VOLLSTAENDIG,
+            "OIDC_ISSUER": "http://login.example.test/",
+            "LECTOR_PUBLIC_URL": "https://lector.example.test/x",
+        },
+    )
+    meldung = " ".join(validate_settings(s))
+    assert "OIDC_ISSUER muss mit https://" in meldung
+    assert "LECTOR_PUBLIC_URL darf keinen Pfad" in meldung
+
+
+def test_validate_settings_oidc_ohne_paperless_url_ist_gueltig(tmp_path):
+    s = _vollstaendige_documentai_settings(
+        tmp_path, **_OIDC_VOLLSTAENDIG, FEATURE_PAPERLESS_SYNC=False, PAPERLESS_URL=""
+    )
+    assert validate_settings(s) == []
+
+
+def test_validate_settings_oidc_angaben_nur_im_modus_oidc_pflicht(tmp_path):
+    for modus in ("none", "paperless"):
+        s = _vollstaendige_documentai_settings(
+            tmp_path, AUTH_MODE=modus, PAPERLESS_URL="http://paperless.local"
+        )
+        assert validate_settings(s) == []
+
+
+def test_validate_settings_ueberspringt_oidc_pruefung_bei_unzuverlaessigem_auth_mode(tmp_path):
+    s = _vollstaendige_documentai_settings(tmp_path, AUTH_MODE="oidc")
+    assert validate_settings(s, unzuverlaessige_felder={"auth_mode"}) == []
+
+
+def test_warn_auth_proxy_config_warnt_auch_im_modus_oidc(monkeypatch, caplog):
+    monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
+    s = Settings(_env_file=None, AUTH_MODE="oidc")
+    with caplog.at_level("WARNING", logger="app.config"):
+        config.warn_auth_proxy_config(s)
+    assert any("FORWARDED_ALLOW_IPS" in r.getMessage() for r in caplog.records)
+    assert any("AUTH_MODE=oidc" in r.getMessage() for r in caplog.records)
+
+
+def test_load_session_secret_im_modus_oidc_wie_bei_paperless(tmp_path):
+    s = Settings(_env_file=None, AUTH_MODE="oidc", DB_PATH=str(tmp_path / "lector.db"))
+    secret = config.load_session_secret(s)
+    assert secret and (tmp_path / "session.key").read_text(encoding="utf-8") == secret
+
+
 # --- SevDesk-Export-Übersicht ---------------------------------------------------------
 
 

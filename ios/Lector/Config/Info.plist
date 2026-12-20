@@ -20,6 +20,15 @@
 	<string>Lector nutzt die Kamera, um Belege zu scannen und an deinen Lector-Dienst zu übergeben.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Lector liest Fotos aus deiner Mediathek, die du auswählst, um sie an deinen Lector-Dienst zu übergeben.</string>
+	<!-- Rückkehr der Anmeldung über die Plattform: me.krinke.lector://anmeldung?code=… (nur App, nicht die Share Extension). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key><string>me.krinke.lector</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>me.krinke.lector</string></array>
+		</dict>
+	</array>
 	<!-- Zugriffsgruppe des Zugangsschlüssels (entitlements); unaufgelöst im Simulator ohne Team, dann greift die App-Standardgruppe. -->
 	<key>KeychainAccessGroup</key><string>$(AppIdentifierPrefix)me.krinke.lector.shared</string>
 	<!-- http nur im lokalen Netz (.local, Namen ohne Punkt, IP-Adressen). Kein NSAllowsArbitraryLoads. -->

@@ -58,6 +58,8 @@ final class EinrichtungsModell {
         case .keinLector: "Unter dieser Adresse wurde kein Lector gefunden."
         case .andereVersion(let gemeldet):
             "Dieser Lector spricht eine andere Version der Schnittstelle (Version \(gemeldet)). Bitte aktualisiere die App oder den Dienst."
+        case .unbekannterZugangsmodus:
+            "Dieser Lector verlangt eine Anmeldung, die diese App-Version noch nicht kennt. Bitte aktualisiere die App."
         }
     }
 }

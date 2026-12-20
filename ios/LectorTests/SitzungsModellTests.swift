@@ -15,6 +15,7 @@ struct SitzungsModellTests {
 
     private func aufbau(
         schluessel: String? = nil, modus: AuthModus = .paperless, adresse: String? = "https://lector.example.de",
+        web: any WebAnmeldung = WebAbbruchAttrappe(),
         _ antworter: @escaping TransportAttrappe.Antworter = { _ in .leer(204) }
     ) -> Aufbau {
         let transport = TransportAttrappe(antworter)
@@ -22,7 +23,7 @@ struct SitzungsModellTests {
         let konfiguration = testKonfiguration(adresse: adresse, modus: modus)
         let sitzung = AuthSession(konfiguration: konfiguration, transport: transport, tokenStore: store)
         let modell = SitzungsModell(
-            sitzung: sitzung, konfiguration: konfiguration, transport: transport,
+            sitzung: sitzung, konfiguration: konfiguration, transport: transport, webAnmeldung: web,
             anfangszustand: AuthSession.anfangszustand(tokenStore: store))
         return Aufbau(modell: modell, store: store, konfiguration: konfiguration, transport: transport, sitzung: sitzung)
     }
@@ -179,7 +180,69 @@ struct SitzungsModellTests {
         #expect(!a.modell.anmeldungNoetig, "Modus none braucht keine Anmeldung")
     }
 
+    // MARK: Anmeldung über die Plattform
+
+    @Test("Modus oidc ohne Schlüssel verlangt die Anmeldung; Anmeldung über die Plattform meldet an")
+    func plattformAnmeldung() async {
+        let a = aufbau(modus: .oidc, web: WebRueckkehrAttrappe(url: "me.krinke.lector://anmeldung?code=c1")) { _ in
+            .json(#"{"token":"k-oidc","username":"anna"}"#)
+        }
+        #expect(a.modell.anmeldungNoetig)
+        #expect(a.modell.kannAbmelden)
+        await a.modell.anmeldenUeberPlattform()
+        #expect(a.store.lesen() == "k-oidc")
+        #expect(a.modell.fehlermeldung == nil)
+        #expect(!a.modell.laeuft)
+    }
+
+    @Test("Abbruch im Anmeldefenster lässt keine Meldung zurück")
+    func plattformAbbruch() async {
+        let a = aufbau(modus: .oidc)
+        await a.modell.anmeldenUeberPlattform()
+        #expect(a.modell.fehlermeldung == nil)
+        #expect(a.store.lesen() == nil)
+        #expect(a.modell.anmeldungNoetig)
+    }
+
+    @Test("Abgelehnter Einmalcode ergibt eine Meldung zur Plattform-Anmeldung")
+    func plattformAbgelehnt() async {
+        let a = aufbau(modus: .oidc, web: WebRueckkehrAttrappe(url: "me.krinke.lector://anmeldung?code=alt")) { _ in
+            .fehler(401, "invalid_credentials")
+        }
+        await a.modell.anmeldenUeberPlattform()
+        #expect(a.modell.fehlermeldung?.contains("KIT-Plattform") == true)
+    }
+
+    @Test("Fehler-Rückkehr der Plattform ergibt je Grund den passenden Text; Abbruch bleibt ohne Meldung")
+    func plattformFehlertexte() async {
+        let faelle: [(String, String)] = [
+            ("platform_unavailable", "Die KIT-Plattform ist nicht erreichbar. Bitte später erneut versuchen."),
+            ("denied", "Die Anmeldung wurde von der KIT-Plattform abgelehnt oder abgebrochen."),
+            ("throttled", "Zu viele Anmeldeversuche. Bitte später erneut versuchen."),
+            ("failed", "Die Anmeldung über die KIT-Plattform ist fehlgeschlagen. Bitte versuche es erneut."),
+            ("unbekannt", "Die Anmeldung über die KIT-Plattform ist fehlgeschlagen. Bitte versuche es erneut."),
+        ]
+        for (grund, text) in faelle {
+            let a = aufbau(modus: .oidc, web: WebRueckkehrAttrappe(url: "me.krinke.lector://anmeldung?error=\(grund)")) { _ in .leer(500) }
+            await a.modell.anmeldenUeberPlattform()
+            #expect(a.modell.fehlermeldung == text, "Grund \(grund)")
+            #expect(a.store.lesen() == nil)
+        }
+        let abbruch = aufbau(modus: .oidc)
+        await abbruch.modell.anmeldenUeberPlattform()
+        #expect(abbruch.modell.fehlermeldung == nil)
+    }
+
     // MARK: Prüfung beim Start
+
+    @Test("Prüfung beim Start: unbekannter Zugangsmodus fordert zum Aktualisieren auf und wird nicht übernommen")
+    func startpruefungUnbekannterModus() async {
+        let a = aufbau(modus: .paperless) { _ in .json(#"{"service":"lector","api_version":1,"auth_mode":"magie"}"#) }
+        await a.modell.serverPruefen()
+        #expect(a.modell.serverHinweis?.contains("aktualisiere die App") == true)
+        #expect(a.modell.authModus == .paperless)
+        #expect(a.konfiguration.authModus == .paperless)
+    }
 
     @Test("Prüfung beim Start übernimmt einen geänderten Zugangsmodus")
     func startpruefungModus() async {
@@ -206,4 +269,15 @@ struct SitzungsModellTests {
         await netz.serverPruefen()
         #expect(netz.serverHinweis == nil)
     }
+}
+
+/// Anmeldefenster, das die Person sofort schließt.
+struct WebAbbruchAttrappe: WebAnmeldung {
+    func anmelden(startURL: URL, callbackScheme: String) async throws -> URL { throw WebAnmeldungFehler.abgebrochen }
+}
+
+/// Anmeldefenster, das mit der vorgegebenen Rückkehradresse endet.
+struct WebRueckkehrAttrappe: WebAnmeldung {
+    let url: String
+    func anmelden(startURL: URL, callbackScheme: String) async throws -> URL { URL(string: url)! }
 }

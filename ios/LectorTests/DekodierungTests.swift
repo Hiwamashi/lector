@@ -15,11 +15,17 @@ struct DekodierungTests {
         #expect(try lesen(ServerInfo.self, #"{"service":"lector","api_version":1,"auth_mode":"none"}"#).authMode == .none)
     }
 
-    @Test("Unbekannter Zugangsmodus ist kein gültiger Lector")
-    func unbekannterModus() {
-        #expect(throws: DecodingError.self) {
-            try lesen(ServerInfo.self, #"{"service":"lector","api_version":1,"auth_mode":"magie"}"#)
-        }
+    @Test("Zugangsmodus oidc")
+    func modusOidc() throws {
+        #expect(try lesen(ServerInfo.self, #"{"service":"lector","api_version":1,"auth_mode":"oidc"}"#).authMode == .oidc)
+    }
+
+    @Test("Unbekannter Zugangsmodus")
+    func unbekannterModus() throws {
+        let info = try lesen(ServerInfo.self, #"{"service":"lector","api_version":1,"auth_mode":"magie"}"#)
+        #expect(info.authMode == .unbekannt("magie"))
+        #expect(!info.authMode.istBekannt)
+        #expect(AuthModus.oidc.istBekannt)
     }
 
     @Test("Anmeldeantwort")

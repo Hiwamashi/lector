@@ -70,6 +70,8 @@ enum ServerPruefung {
         case keinLector
         /// Ein Lector, aber mit einer anderen Version der Schnittstelle.
         case andereVersion(gemeldet: Int)
+        /// Ein Lector mit einem Zugangsmodus, den diese App-Version nicht kennt (App aktualisieren).
+        case unbekannterZugangsmodus(String)
     }
 
     static let unterstuetzteVersion = 1
@@ -87,6 +89,7 @@ enum ServerPruefung {
               let info = try? JSONKodierung.decoder().decode(ServerInfo.self, from: daten),
               info.service == "lector" else { throw Fehler.keinLector }
         guard info.apiVersion == unterstuetzteVersion else { throw Fehler.andereVersion(gemeldet: info.apiVersion) }
+        if case .unbekannt(let modus) = info.authMode { throw Fehler.unbekannterZugangsmodus(modus) }
         return info
     }
 }

@@ -8,7 +8,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "2"
+    CURRENT_PROJECT_VERSION: "3"
     # Automatisches Signing; Archiv mit -allowProvisioningUpdates legt Zertifikat und Profile an.
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: J3P792SJ75
@@ -25,6 +25,9 @@ targets:
       - path: Shared
     dependencies:
       - target: LectorShare
+    # URL-Schema `me.krinke.lector` (Rückkehr der Anmeldung über die Plattform) steht nur in
+    # Lector/Config/Info.plist (CFBundleURLTypes), nicht in der der Share Extension. Kein `info:`-Block
+    # hier: XcodeGen würde die handgepflegte Info.plist überschreiben statt zu ergänzen.
     settings:
       base:
         # Bundle-ID ist endgültig und ändert sich nie.

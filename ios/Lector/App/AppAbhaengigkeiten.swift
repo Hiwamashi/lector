@@ -18,6 +18,7 @@ final class AppAbhaengigkeiten {
         let transport: any Transport
         let store: any TokenStore
         let quelle: any EreignisQuelle
+        let web: any WebAnmeldung
         #if DEBUG
         konfiguration = startart.attrappe || startart.gehostetterTest
             ? ServerKonfiguration(suite: UITestStart.suite(fuer: startart)) : ServerKonfiguration()
@@ -25,6 +26,7 @@ final class AppAbhaengigkeiten {
         let dienst = UITestDienst(live: startart.live, uploadFehler: startart.uploadFehler, uploadAbgelehnt: startart.uploadAbgelehnt)
         transport = startart.attrappe ? UITestTransport(authModus: startart.authModus, dienst: dienst) : URLSessionTransport()
         quelle = startart.attrappe ? UITestEreignisQuelle(dienst: dienst) : URLSessionEreignisQuelle()
+        web = startart.attrappe ? UITestWebAnmeldung(abbruch: startart.webAbbruch) : SystemWebAnmeldung()
         store = startart.attrappe || startart.gehostetterTest
             ? SpeicherTokenStore(startart.angemeldet ? "attrappen-schluessel" : nil) : KeychainTokenStore()
         #else
@@ -33,6 +35,7 @@ final class AppAbhaengigkeiten {
         transport = URLSessionTransport()
         store = KeychainTokenStore()
         quelle = URLSessionEreignisQuelle()
+        web = SystemWebAnmeldung()
         #endif
 
         let auth = AuthSession(konfiguration: konfiguration, transport: transport, tokenStore: store)
@@ -44,7 +47,7 @@ final class AppAbhaengigkeiten {
         apiClient = APIClient(konfiguration: konfiguration, transport: transport, sitzung: auth)
         serverPruefungStartet = startart.serverPruefungStartet
         sitzung = SitzungsModell(
-            sitzung: auth, konfiguration: konfiguration, transport: transport,
+            sitzung: auth, konfiguration: konfiguration, transport: transport, webAnmeldung: web,
             anfangszustand: AuthSession.anfangszustand(tokenStore: store))
     }
 }
@@ -64,6 +67,8 @@ struct Startart: Sendable {
     var uploadFehler = false
     /// Die Attrappe lehnt jede hochgeladene Datei ab.
     var uploadAbgelehnt = false
+    /// Das Anmeldefenster der Attrappe wird von der Person geschlossen (Abbruch).
+    var webAbbruch = false
     /// Zugangsmodus der Attrappe.
     var authModus: AuthModus = .paperless
     /// Gehosteter Unit-Test: flüchtiger Speicher, keine Prüfung beim Start.

@@ -19,6 +19,30 @@ struct EinrichtungsModellTests {
         #expect(modell.eingabe == "https://lector.example.de")
     }
 
+    @Test("Modus oidc wird gespeichert")
+    func modusOidc() async {
+        let konfiguration = testKonfiguration(adresse: nil)
+        let modell = EinrichtungsModell(
+            konfiguration: konfiguration,
+            transport: TransportAttrappe { _ in .json(#"{"service":"lector","api_version":1,"auth_mode":"oidc"}"#) })
+        modell.eingabe = "lector.example.de"
+        #expect(await modell.pruefenUndSpeichern())
+        #expect(konfiguration.authModus == .oidc)
+    }
+
+    @Test("Unbekannter Zugangsmodus: nicht gespeichert, Aufforderung zum Aktualisieren statt „Kein Lector gefunden“")
+    func unbekannterModus() async {
+        let konfiguration = testKonfiguration(adresse: nil)
+        let modell = EinrichtungsModell(
+            konfiguration: konfiguration,
+            transport: TransportAttrappe { _ in .json(#"{"service":"lector","api_version":1,"auth_mode":"magie"}"#) })
+        modell.eingabe = "lector.example.de"
+        #expect(await modell.pruefenUndSpeichern() == false)
+        #expect(konfiguration.adresse == nil)
+        #expect(modell.fehlermeldung?.contains("aktualisiere die App") == true)
+        #expect(modell.fehlermeldung?.contains("kein Lector gefunden") == false)
+    }
+
     @Test("Adresse ohne Lector: nicht gespeichert, Meldung nennt es")
     func keinLector() async {
         let konfiguration = testKonfiguration(adresse: nil)

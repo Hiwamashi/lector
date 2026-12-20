@@ -1,6 +1,6 @@
 # App-Schnittstelle — JSON-REST-API
 
-**Module:** `app/api.py` (Routen, Fehlerformat, Ausgabemodelle), `app/auth.py` (Zugangsschlüssel, Bearer-Token-Weiche), `app/main.py` (gemeinsamer Kern: `authenticate`, `accept_uploads`, `UploadOutcome`)
+**Module:** `app/api.py` (Routen, Fehlerformat, Ausgabemodelle, Plattform-Anmeldung der App), `app/auth.py` (Zugangsschlüssel, Bearer-Token-Weiche), `app/main.py` (gemeinsamer Kern: `authenticate`, `accept_uploads`, `UploadOutcome`)
 
 ## Zweck und Abgrenzung
 
@@ -22,9 +22,11 @@ Ohne Anmeldung erreichbar. Antwort (200):
 {
   "service": "lector",
   "api_version": 1,
-  "auth_mode": "paperless" oder "none"
+  "auth_mode": "paperless", "oidc" oder "none"
 }
 ```
+
+Die Antwort nennt im Modus `oidc` weder Aussteller noch Client-Kennung der Plattform-Anmeldung.
 
 Die Route liegt bewusst nicht unter `/api/v1/`. Nur so kann die App die Schnittstellenversion erfragen, bevor sie weiß, welche sie sprechen muss.
 
@@ -66,9 +68,76 @@ Der `token` ist ein signierter Zugangsschlüssel (siehe unten), der statt eines 
 | 401 | `mfa_required` | MFA-Code erforderlich (fehlerhaft oder fehlt) |
 | 429 | `throttled` | Zu viele Fehlversuche von dieser IP oder diesem Nutzernamen (5 in 15 min) — bitte später erneut versuchen |
 | 503 | `paperless_unavailable` | Paperless ist nicht erreichbar (Timeout, 5xx, Netzwerkfehler) |
-| 404 | `not_found` | Modus `AUTH_MODE=none`: Anmelden und Abmelden gibt es dort nicht (alle übrigen Routen sind ohne Anmeldung nutzbar) |
+| 404 | `not_found` | Modus `AUTH_MODE=none` oder `AUTH_MODE=oidc`: Die Anmeldung mit Passwort gibt es dort nicht (im Modus `oidc` läuft die Anmeldung über `/api/v1/login/start` und `/exchange`, siehe unten) |
 
 Die Anmeldung verlangt `Content-Type: application/json`. Ein HTML-Formular kann diesen Typ nicht ohne CORS-Preflight senden → Schutz vor untergeschobenen Anmeldungen (Login-CSRF).
+
+#### Plattform-Anmeldung der App (offen, nur im Modus `oidc`)
+
+Im Modus `AUTH_MODE=oidc` meldet sich die App über die KIT-Plattform an. Lector vermittelt: Die App erhält nie Plattform-Schlüssel, sondern über einen kurzlebigen Einmalcode denselben Zugangsschlüssel wie bei `POST /api/v1/login`. Hintergrund, Speicher und Browser-Ablauf: [plattform-anmeldung.md](plattform-anmeldung.md).
+
+```
+App                          Lector                               Plattform
+ | PKCE v, c = S256(v)         |                                      |
+ |--ASWebAuthSession---------->| GET /api/v1/login/start?challenge=c  |
+ |                             |  pending[state] = {nonce, pkce, c}   |
+ |                             |--302 authorize --------------------->|
+ |                             |<-- 302 /login/callback?code&state ---|
+ |                             |  Token-Tausch, ID-Token prüfen,      |
+ |                             |  Sitzung anlegen, Einmalcode (c, sid)|
+ |<-302 me.krinke.lector://anmeldung?code=otc                          |
+ |--POST /api/v1/login/exchange {code: otc, verifier: v}-->|           |
+ |<-- 200 {token, username}                                 |           |
+```
+
+##### `GET /api/v1/login/start?challenge=<c>`
+
+Ohne Anmeldung erreichbar, auch über die Adresse im lokalen Netz. `challenge` ist `base64url(SHA-256(verifier))` ohne Auffüllung (43 Zeichen aus `A-Z a-z 0-9 - _`). Antwort 302 zur Plattform (kein JSON); Lector merkt sich die begonnene Anmeldung 10 Minuten im Speicher (höchstens 1000, ohne Verdrängung). Die Rückkehradresse ist fest `me.krinke.lector://anmeldung`; die App übergibt keine. Ein Parameter `redirect_uri` oder `redirect` mit einem anderen Wert wird abgelehnt, ohne dorthin zu leiten.
+
+Nach der Anmeldung bei der Plattform leitet Lector (Callback `GET /login/callback`) mit 302 auf `me.krinke.lector://anmeldung?code=<Einmalcode>`. Der Einmalcode ist 256 bit lang, gilt zwei Minuten, genau einmal und ist an die Sitzung und die `challenge` gebunden. 
+**Fehler-Rückkehr:** Scheitert eine App-Anmeldung (beim Start oder bei der Rückkehr von der Plattform), antwortet Lector mit 302 auf `me.krinke.lector://anmeldung?error=<grund>`, nie mit JSON oder HTML im Anmeldefenster. Die App wertet `error` statt `code` aus:
+
+| `error` | Bedeutung |
+|---|---|
+| `platform_unavailable` | Die Plattform ist nicht erreichbar oder antwortet mit einem Serverfehler |
+| `denied` | Die Plattform hat abgelehnt oder die Person hat dort abgebrochen |
+| `throttled` | Zu viele Starts (je Client-IP höchstens 10 in 10 Minuten) oder der Speicher der begonnenen Anmeldungen ist voll |
+| `failed` | alles andere: Token-Prüfung, fehlender Code, Speicher der Einmalcodes voll |
+
+Der Protokolleintrag nennt den Grund, nie Code, Token oder Geheimnis.
+
+| HTTP | `error.code` | Grund |
+|---|---|---|
+| 400 | `invalid_request` | `challenge` fehlt oder hat das falsche Format, oder eine abweichende Rückkehradresse wurde verlangt (Fehler der App, daher JSON statt Fehler-Rückkehr) |
+| 404 | `not_found` | Modus `none` oder `paperless` |
+
+Ein 503 `platform_unavailable` gibt es beim Start nicht mehr; der Fall kommt als `error=platform_unavailable` zurück.
+
+##### `POST /api/v1/login/exchange`
+
+```
+Content-Type: application/json
+```
+
+```json
+{ "code": "<Einmalcode>", "verifier": "<PKCE-code_verifier der App>" }
+```
+
+Erfolg (200), wie `LoginOut` bei `POST /api/v1/login`:
+
+```json
+{ "token": "iTdDzNTIqcEcEr3...", "username": "sascha" }
+```
+
+Lector vergleicht `S256(verifier)` zeitkonstant mit der `challenge` vom Start. Jeder Fehlschlag (unbekannter, abgelaufener oder bereits eingelöster Code, falscher Nachweis) antwortet gleich, damit nicht erkennbar wird, welche Angabe falsch war. Nach einem falschen Nachweis ist der Code verbraucht (und seine Sitzung gelöscht). Der Pfad ist von der Herkunftsprüfung ausgenommen, wie `POST /api/v1/login`.
+
+| HTTP | `error.code` | Grund |
+|---|---|---|
+| 401 | `invalid_credentials` | Einlösung fehlgeschlagen (Meldung: „Anmeldung fehlgeschlagen. Bitte Angaben prüfen.“) |
+| 415 / 422 | `invalid_request` | kein JSON bzw. Felder fehlen |
+| 404 | `not_found` | Modus `none` oder `paperless` |
+
+Der Schlüssel funktioniert anschließend wie jeder andere (`/api/v1/documents`, `/events`, Abmelden).
 
 #### Logout
 
@@ -79,7 +148,7 @@ Authorization: Bearer <token>
 
 Antwort: 204 No Content
 
-Beendet genau diese Sitzung; andere Sitzungen derselben Person (z. B. im Browser) bleiben bestehen. Nur im Modus `paperless` vorhanden (404 im Modus `none`).
+Beendet genau diese Sitzung; andere Sitzungen derselben Person (z. B. im Browser) bleiben bestehen. In beiden Anmeldemodi (`paperless`, `oidc`) vorhanden, im Modus `none` 404. Im Modus `oidc` beendet es nur die Sitzung bei Lector, nicht die der Plattform.
 
 ### Vorgänge (Dokumenten)
 
@@ -332,7 +401,7 @@ Ein Zugangsschlüssel ist eine signierte Variante der Sitzungskennung (`sid`). I
 token = TimestampSigner(session_secret, salt="lector-app-token").sign(sid)
 ```
 
-Der Schlüssel wird beim Login (`POST /api/v1/login`) erzeugt und ist ein BASE64-kodierter String.
+Der Schlüssel wird beim Login (`POST /api/v1/login`, im Modus `oidc` bei `POST /api/v1/login/exchange`) erzeugt und ist ein BASE64-kodierter String.
 
 ### Gültigkeit
 
@@ -393,7 +462,7 @@ Der `code` ist für die Logik der App da (um auf verschiedene Fehler unterschied
 - `not_blocked` (409)
 - `discard_failed` (500)
 - `no_files` (400)
-- `invalid_request` (422)
+- `invalid_request` (422, bei der Plattform-Anmeldung auch 400/415)
 
 **Validierungsfehler:** Anfragen unter `/api/` mit ungültigen Parametern oder Typen erhalten 422 mit `error.code = "invalid_request"`. Dies ersetzt FastAPIs Standard-Validierungsantwort.
 
@@ -496,6 +565,7 @@ Der Schlüssel wird nach der Anmeldung nie erneuert. Über Gültigkeit entscheid
 | Datei | Rolle |
 |---|---|
 | `app/api.py` | Router, Endpunkte, Ausgabemodelle (`DocumentOut`, `EventOut`, etc.), Fehlerbehandlung, Pfad-Maskierung. |
+| `app/api.py` (`login_start`, `login_exchange`), `app/oidc_flow.py` | Vermittelte Plattform-Anmeldung der App (Modus `oidc`): begonnene Anmeldungen und Einmalcodes im Speicher. |
 | `app/auth.py` | `sign_app_token()` (Schlüssel erzeugen), `load_app_session()` (Schlüssel prüfen), `bearer_token()` (Header parsen), `AuthMiddleware` (Weiche für Bearer-Token, Herkunftsprüfung). |
 | `app/main.py` | `authenticate()` (gemeinsamer Anmeldekern für Formular und Schnittstelle), `accept_uploads()` (gemeinsamer Upload-Kern), `UploadOutcome` (Rückmeldung je Datei). |
 | `tests/test_api.py` | Tests für alle Endpunkte, Fehlerformat, Zeitangaben, Bearer-Token, Pfad-Maskierung, Upload-Ergebnisse. |
