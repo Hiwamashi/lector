@@ -75,7 +75,7 @@ Lector ist ein lokaler Backend-Service (zusätzlicher Docker-Container im besteh
 Sämtliche Einstellungen laufen über Umgebungsvariablen — keine Config-Dateien für Laufzeitparameter. Wichtige Variablen:
 `OCR_PROVIDER`, `GCP_PROJECT_ID`, `DOCAI_LOCATION` (`eu`), `DOCAI_PROCESSOR_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `WATCH_DIR`, `CONSUME_DIR`, `PROCESSED_DIR`, `ERROR_DIR`, `DB_PATH`, `PROCESSED_RETENTION_DAYS`, `RETRY_DELAY_MINUTES`, `RETRY_MAX`, `CHUNK_SIZE_PAGES`,
 `DOCAI_MAX_PAGES_PER_MINUTE`, `PREPROCESS_CONTRAST`, `TZ`, `PUID`, `PGID`,
-`AUTH_MODE` (`none` oder `paperless`, Standard `none`), `LECTOR_SECRET_KEY` (Sitzungsgeheimnis, optional), `SESSION_COOKIE_SECURE` (für HTTPS, Standard false), `FORWARDED_ALLOW_IPS` (Proxy-Konfiguration).
+`AUTH_MODE` (`none`, `paperless` oder `oidc`, Standard `none`), `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `LECTOR_PUBLIC_URL` (für `oidc`), `LECTOR_SECRET_KEY` (Sitzungsgeheimnis, optional), `SESSION_COOKIE_SECURE` (für HTTPS, Standard false), `FORWARDED_ALLOW_IPS` (Proxy-Konfiguration).
 
 Ein `PREPROCESS_AUTOROTATE` und ein `PREPROCESS_DESKEW` gibt es **nicht** (Schritte entfernt, siehe `PROGRESS.md`; ein noch gesetztes `PREPROCESS_DESKEW` wird ignoriert).
 Vollständige Liste inkl. der Paperless-/SevDesk-Variablen: `.env.example` und
@@ -85,11 +85,11 @@ Vollständige Liste inkl. der Paperless-/SevDesk-Variablen: `.env.example` und
 
 - **Paperless muss `PAPERLESS_OCR_MODE: skip` setzen** (am `webserver`-Service), sonst überschreibt Tesseract den eingebetteten Document-AI-Textlayer.
 - **Ausgabe-Eigentümerschaft:** Ergebnis-PDFs nach `consume` mit UID/GID **1000** schreiben (geteilter Ordner mit Paperless).
-- **Anmeldung optional:** Standard `AUTH_MODE=none` (anmeldefrei, LAN-Betrieb), wahlweise `AUTH_MODE=paperless` (Anmeldung über Paperless, öffentlicher Betrieb hinter HTTPS-Proxy). Siehe `feature-documentation/web-zugang.md`.
+- **Anmeldung optional:** Standard `AUTH_MODE=none` (anmeldefrei, LAN-Betrieb). Produktiv läuft `AUTH_MODE=oidc` (Anmeldung über die KIT-Plattform, Authentik unter `login.krinke-it.cloud`, öffentlicher Betrieb hinter HTTPS-Proxy); `AUTH_MODE=paperless` (Anmeldung über Paperless) bleibt als Rückfall, bis der Change `paperless-anmeldung-entfernen` ihn entfernt. Siehe `feature-documentation/web-zugang.md` und `feature-documentation/plattform-anmeldung.md`.
 - **Explizit ausgeschlossen:** Klassifizierung im Sinn von Dokumenttyp, Tags und Korrespondent (Aufgabe von Paperless) und eigenes Scannen.
 - **Inhaltliche Auswertung nur für Lector-eigene Abläufe:** Zahldaten für den GiroCode, Empfänger-Vorschlag, Kontext-Einstufung „IT-Consulting“ und SevDesk-Abgleich (Paperless-Integration, standardmäßig aus).
-- **Externe Dienste:** Google Document AI (OCR, Kern); optional und nur wenn konfiguriert die SevDesk-API und die Anthropic-API (KI-Empfänger-Vorschlag). Weitere Cloud-Anbindungen nicht ohne ausdrückliche Entscheidung.
-- **Datei-Upload über Web-UI:** vorhanden, ohne Größenbegrenzung. Der Upload unterliegt dem Zugangsschutz der Oberfläche (bei `AUTH_MODE=paperless` ist Anmeldung erforderlich). Der Upload endet im Eingangsordner; von dort läuft der bestehende Watch-Folder-Weg.
+- **Externe Dienste:** Google Document AI (OCR, Kern); optional und nur wenn konfiguriert die SevDesk-API, die Anthropic-API (KI-Empfänger-Vorschlag) und die KIT-Plattform (Authentik, OIDC-Anmeldung bei `AUTH_MODE=oidc`). Weitere Cloud-Anbindungen nicht ohne ausdrückliche Entscheidung.
+- **Datei-Upload über Web-UI:** vorhanden, ohne Größenbegrenzung. Der Upload unterliegt dem Zugangsschutz der Oberfläche (bei `AUTH_MODE=paperless` oder `oidc` ist Anmeldung erforderlich). Der Upload endet im Eingangsordner; von dort läuft der bestehende Watch-Folder-Weg.
 - **E-Rechnungs-Bypass ist deterministisch** — niemals per KI/OCR raten.
 
 ## Getroffene Entscheidungen (vormals offene Fragen)
