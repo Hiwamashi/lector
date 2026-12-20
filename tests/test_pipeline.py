@@ -7,7 +7,7 @@ from reportlab.pdfgen import canvas
 
 from app.config import Settings
 from app.models import DocStatus, EventType, OcrPage, OcrResult, OcrToken
-from app.ocr.base import OcrAdapter
+from app.ocr.base import OcrAdapter, OcrPermanentError
 from app.pipeline import run_pipeline
 from app.repository import Repository
 from app.retention import purge_processed
@@ -23,14 +23,17 @@ CII_INVOICE = (
 class FakeAdapter(OcrAdapter):
     name = "fake"
 
-    def __init__(self, *, fail=False):
+    def __init__(self, *, fail=False, error=None):
         self.fail = fail
+        self.error = error
 
     @property
     def page_limit(self):
         return 15
 
     def process(self, pages, progress=None, store=None):
+        if self.error is not None:
+            raise self.error
         if self.fail:
             raise RuntimeError("OCR kaputt")
         result = OcrResult()
@@ -237,6 +240,42 @@ def test_failure_schedules_retry_then_fails(tmp_path):
     assert d.attempt_count == 3
     assert d.error_message and "OCR kaputt" in d.error_message
     assert (s.error_dir / "scan.pdf").exists()
+
+
+def test_permanent_ocr_error_fails_at_once_without_retry(tmp_path):
+    s = _settings(tmp_path, RETRY_MAX="3")
+    repo = Repository(s.db_path)
+    src = s.watch_dir / "scan.pdf"
+    _make_pdf(src, pages=1)
+    doc_id = repo.create_document(original_filename="scan.pdf", source_path=str(src))
+    adapter = FakeAdapter(error=OcrPermanentError("lehnt ab, Wiederholen hilft nicht"))
+
+    run_pipeline(doc_id, repo, s, adapter)
+
+    d = repo.get_document(doc_id)
+    assert d.status == DocStatus.FAILED
+    assert d.attempt_count == 1
+    assert d.next_retry_at is None
+    assert "Wiederholen hilft nicht" in d.error_message
+    assert (s.error_dir / "scan.pdf").exists()
+    types = [e["event_type"] for e in repo.list_events(doc_id)]
+    assert EventType.RETRY_SCHEDULED.value not in types
+    assert EventType.FAILED.value in types
+
+
+def test_transient_ocr_error_still_schedules_retry(tmp_path):
+    s = _settings(tmp_path, RETRY_MAX="3")
+    repo = Repository(s.db_path)
+    src = s.watch_dir / "scan.pdf"
+    _make_pdf(src, pages=1)
+    doc_id = repo.create_document(original_filename="scan.pdf", source_path=str(src))
+
+    run_pipeline(doc_id, repo, s, FakeAdapter(error=TimeoutError("Zeitüberschreitung")))
+
+    d = repo.get_document(doc_id)
+    assert d.status == DocStatus.PENDING
+    assert d.next_retry_at is not None
+    assert src.exists()
 
 
 def test_retention_purges_old_files(tmp_path):

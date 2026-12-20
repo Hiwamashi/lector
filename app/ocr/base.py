@@ -19,6 +19,13 @@ from ..models import OcrPage, OcrResult
 log = logging.getLogger("lector.ocr")
 
 
+class OcrPermanentError(RuntimeError):
+    """Die Engine lehnt den Inhalt dauerhaft ab (z. B. ungültige oder nicht verarbeitbare Eingabe).
+
+    Ein Wiederholen hilft nicht; die Pipeline setzt den Vorgang sofort auf `failed`.
+    Herkunft: JAC-Fork von Lector (Change `fork-rueckfluss`)."""
+
+
 class ProgressCallback(Protocol):
     """Wird mit der kumulierten Anzahl fertig verarbeiteter Seiten aufgerufen.
 

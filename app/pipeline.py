@@ -16,12 +16,13 @@ from .detection import detect
 from .fileops import copy_into, move_into
 from .fileops import file_hash as compute_file_hash
 from .models import DocStatus, EventType, PaperlessLink
-from .ocr.base import OcrAdapter, SafeChunkStore
+from .ocr.base import OcrAdapter, OcrPermanentError, SafeChunkStore
 from .pages import PDF_RENDER_DPI, count_pages, extract_pages
 from .paperless_link import link_configured
 from .pdfbuilder import build_sandwich_pdf
 from .preprocessing import preprocess_page
 from .repository import Repository
+from .zeit import ortszeit
 
 log = logging.getLogger("lector.pipeline")
 
@@ -217,14 +218,16 @@ def _handle_failure(doc, repo: Repository, settings: Settings, error: Exception)
     attempt = refreshed.attempt_count if refreshed else doc.attempt_count + 1
     message = f"{type(error).__name__}: {error}"
     log.exception("Verarbeitung fehlgeschlagen für Dokument %s", doc.id)
-    if attempt < settings.retry_max:
+    # Lehnt die Engine den Inhalt dauerhaft ab, hilft ein Wiederholen nicht: sofort der Weg
+    # der erreichten Versuchsgrenze (Change `fork-rueckfluss`).
+    if attempt < settings.retry_max and not isinstance(error, OcrPermanentError):
         retry_at = repo.schedule_retry(doc.id, settings.retry_delay_minutes)
         repo.add_event(
             doc.id,
             EventType.RETRY_SCHEDULED,
             # Ortszeit im Anzeigeformat der UI — alle anderen Zeiten dort sind es auch.
             f"Versuch {attempt} von {settings.retry_max} fehlgeschlagen. Nächster Versuch am "
-            f"{retry_at.astimezone():%d.%m.%Y um %H:%M}. Grund: {message}",
+            f"{ortszeit(retry_at):%d.%m.%Y um %H:%M}. Grund: {message}",
         )
     else:
         source = Path(doc.source_path)

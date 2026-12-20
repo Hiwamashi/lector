@@ -25,6 +25,7 @@ Entwicklung wird optional eine `.env` gelesen (`.env.example` als Vorlage).
 | `PARTIAL_SUFFIXES` | `.tmp,.part,.crdownload` | nie-fertig-Suffixe |
 | `DOCAI_MAX_PAGES_PER_MINUTE` | 120 | Throttling gegen Quota |
 | `PUID`/`PGID` | 1000 | Eigentümerschaft der Ausgabe in `consume` |
+| `TZ` | `Europe/Berlin` | Zeitzone für alle angezeigten Uhrzeiten (Verlauf, Listen, Meldungen). Umrechnung zentral in `app/zeit.py` (`ortszeit()`); die Zonendaten liefert das Python-Paket `tzdata`, unabhängig vom Basis-Image. Ein unbekannter Wert fällt auf `Europe/Berlin` zurück |
 | `AUTH_MODE` | `none` | Zugangsmodus: `none` (offen) oder `oidc` (Anmeldung über die KIT-Plattform). Der frühere Wert `paperless` entfällt: Ein gesetztes `AUTH_MODE=paperless` bricht den Start mit einer Meldung ab, die `AUTH_MODE=oidc` als Abhilfe nennt. `PAPERLESS_URL` ist für die Anmeldung nicht nötig. Siehe [web-zugang.md](web-zugang.md) |
 | `OIDC_ISSUER` | — | Pflicht bei `AUTH_MODE=oidc`, `https`. Aussteller der Anwendung „lector“ bei der Plattform, mit abschließendem `/`. Aus der Aussteller-Adresse folgt die Discovery |
 | `OIDC_CLIENT_ID` | — | Pflicht bei `AUTH_MODE=oidc`. Client-Kennung; Herkunft Keeper `platform/lector-oidc` |

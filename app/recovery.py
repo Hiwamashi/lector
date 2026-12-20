@@ -20,6 +20,7 @@ from .fileops import file_hash as compute_file_hash
 from .fileops import move_into
 from .models import DocStatus, DocType, Document, EventType
 from .repository import Repository
+from .zeit import ortszeit
 
 log = logging.getLogger("lector.recovery")
 
@@ -209,7 +210,7 @@ def _resolve_ambiguous(doc: Document, repo: Repository, settings: Settings) -> N
             "Verarbeitung wurde durch einen Neustart unterbrochen, bevor eine Ablage "
             f"erkennbar war — Vorgang wird erneut eingereiht (Versuch "
             f"{attempt} von {settings.retry_max}, nächster Versuch am "
-            f"{retry_at.astimezone():%d.%m.%Y um %H:%M}).",
+            f"{ortszeit(retry_at):%d.%m.%Y um %H:%M}).",
         )
         return
     message = (

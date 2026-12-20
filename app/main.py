@@ -97,6 +97,7 @@ from .repository import Repository
 from .sevdesk_export_checks import ExportStatus
 from .sevdesk_matching import MatchState
 from .worker import Worker
+from .zeit import ortszeit
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("lector.main")
@@ -265,13 +266,13 @@ def _ctx_label(row: InvoiceRow, context_label: str) -> str:
 def _fmt_dt(value: datetime | None) -> str:
     if value is None:
         return "—"
-    return value.astimezone().strftime("%d.%m.%Y %H:%M")
+    return ortszeit(value).strftime("%d.%m.%Y %H:%M")
 
 
 def _fmt_date(value: datetime | None) -> str:
     if value is None:
         return "—"
-    return value.astimezone().strftime("%d.%m.%Y")
+    return ortszeit(value).strftime("%d.%m.%Y")
 
 
 def _fmt_iso_dt(value: str | None) -> str:

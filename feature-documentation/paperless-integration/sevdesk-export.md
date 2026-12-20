@@ -23,6 +23,12 @@ Belegposition mit Betrag (siehe unten): Sie setzt nur die Bruttosumme, keine Kat
    Legt den Beleg an und referenziert die Temp-Datei. Liefert `VoucherResult(voucher_id, link)`.
    Der Link lautet `https://my.sevdesk.de/fi/edit/type/VOU/id/<id>`.
 
+**Dateiname des Belegs:** `PaperlessClient.download_original` liest ihn über
+`filename_from_disposition` (`app/paperless.py`, Herkunft JAC-Fork) aus `Content-Disposition`:
+`filename*` (RFC 5987, URL-dekodiert, mit Umlauten) hat Vorrang vor `filename`; fehlt beides,
+gilt `<id>.bin`. Aus dem Namen folgt auch der MIME-Typ des Uploads und die Erkennung einer
+E-Rechnungs-XML (Endung `.xml`) im Rechnungs-Sync.
+
 `export_document(...)` fasst beide Schritte zusammen. Der Export in
 `PaperlessSync.export_invoice` ruft beide Schritte **einzeln** auf, weil zwischen ihnen die
 Fehlerklassifizierung liegt (siehe [sync-und-aktionen.md](sync-und-aktionen.md)).

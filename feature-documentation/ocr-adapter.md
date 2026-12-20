@@ -64,6 +64,10 @@ spätere Engines (Cloud Vision, AWS Textract).
 - Pro Block: Seiten → mehrseitiges TIFF (in-memory) → `process_document`. Antwort wird über die
   **reine** Funktion `document_to_pages(document, page_offset)` in `OcrPage`/`OcrToken`
   übersetzt (duck-typed, daher ohne echte API testbar).
+- **Fehlerunterscheidung:** `InvalidArgument` (HTTP 400) wird in `OcrPermanentError`
+  (`app/ocr/base.py`) übersetzt; die Pipeline wiederholt dann nicht (siehe
+  [pipeline-lifecycle-retry.md](pipeline-lifecycle-retry.md)). Alle anderen Fehler werden
+  unverändert weitergereicht und bleiben wiederholbar.
 - **Throttling:** `RateLimiter(DOCAI_MAX_PAGES_PER_MINUTE)` hält die Durchschnittsrate ein
   (PRD offene Frage 3) — angewandt nur auf Blöcke, die tatsächlich an die Engine gehen.
 - **Zwischenspeicher:** vor jedem Block wird nachgesehen, jeder frisch erkannte Block wird
