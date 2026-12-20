@@ -154,8 +154,7 @@ hat, MUSS die App einen Zugangsschlüssel erhalten. Für ihn gelten die Regeln a
 Ein Einmalcode MUSS nach zwei Minuten verfallen und DARF nur einmal eingelöst werden. Ohne den
 passenden Nachweis der App, die die Anmeldung begonnen hat, DARF er keinen Zugangsschlüssel
 liefern. Ein Fehlschlag MUSS maschinenlesbar beantwortet werden und DARF nicht erkennen lassen,
-welche Angabe falsch war. Im Modus `none` und im Modus `paperless` DARF es diese Anmeldung
-nicht geben.
+welche Angabe falsch war. Im Modus `none` DARF es diese Anmeldung nicht geben.
 
 #### Scenario: Abgefangener Code ohne Nachweis
 
@@ -175,7 +174,7 @@ nicht geben.
 
 #### Scenario: Anmeldung über die App in einem anderen Modus
 
-- **WHEN** im Modus `paperless` oder `none` der Beginn oder die Einlösung dieser Anmeldung
+- **WHEN** im Modus `none` der Beginn oder die Einlösung dieser Anmeldung
   angefragt wird
 - **THEN** antwortet der Dienst mit „nicht gefunden“ (404)
 

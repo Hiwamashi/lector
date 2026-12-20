@@ -13,15 +13,15 @@ sind maschinenlesbar. Die Anmeldung und die Übergabe von Dateien regeln `web-zu
 
 Der Dienst MUSS unter einem festen Pfad der Schnittstelle ohne Anmeldung eine Selbstauskunft
 liefern. Sie MUSS erkennen lassen, dass es sich um Lector handelt, und die Version der
-Schnittstelle sowie den geltenden Zugangsmodus (`none`, `oidc` oder `paperless`) nennen. Darüber
+Schnittstelle sowie den geltenden Zugangsmodus (`none` oder `oidc`) nennen. Darüber
 hinaus DARF die Selbstauskunft keine Angaben zum Betrieb, zu Vorgängen, zur Konfiguration oder
 zu angebundenen Diensten enthalten.
 
 #### Scenario: Selbstauskunft im Modus `paperless`
 
-- **WHEN** die Selbstauskunft im Modus `paperless` ohne Anmeldung abgefragt wird
-- **THEN** antwortet der Dienst erfolgreich mit der Kennung von Lector, der Version der
-  Schnittstelle und dem Zugangsmodus `paperless`
+- **WHEN** die Selbstauskunft abgefragt wird
+- **THEN** nennt sie nie den Zugangsmodus `paperless`, weil der Dienst in diesem Modus nicht
+  mehr startet
 
 #### Scenario: Selbstauskunft im Modus `none`
 
@@ -45,11 +45,11 @@ zu angebundenen Diensten enthalten.
 Jede Antwort der Schnittstelle MUSS maschinenlesbar strukturiert sein, auch im Fehlerfall.
 Ein Fehler MUSS einen festen, maschinenlesbaren Fehlercode und eine lesbare Meldung tragen.
 Die Schnittstelle DARF NICHT auf Seiten der Weboberfläche umleiten. Eine Anfrage ohne gültige
-Sitzung MUSS in jedem Anmeldemodus mit dem Status „nicht angemeldet“ (401) beantwortet werden.
+Sitzung MUSS im Anmeldemodus mit dem Status „nicht angemeldet“ (401) beantwortet werden.
 
 #### Scenario: Anfrage ohne Sitzung
 
-- **WHEN** in einem Anmeldemodus die Vorgangsliste der Schnittstelle ohne gültige Sitzung
+- **WHEN** im Anmeldemodus die Vorgangsliste der Schnittstelle ohne gültige Sitzung
   abgefragt wird
 - **THEN** antwortet der Dienst mit 401 und einem Fehlercode statt mit einer Umleitung zur
   Anmeldeseite
@@ -61,9 +61,9 @@ Sitzung MUSS in jedem Anmeldemodus mit dem Status „nicht angemeldet“ (401) b
 
 #### Scenario: Passwort-Anmeldung im Modus `oidc`
 
-- **WHEN** im Modus `oidc` die Anmeldung mit Nutzername und Passwort über die Schnittstelle
-  versucht wird
-- **THEN** antwortet der Dienst mit „nicht gefunden“ (404) und einem Fehlercode
+- **WHEN** eine Anmeldung mit Nutzername und Passwort über die Schnittstelle versucht wird
+- **THEN** gibt der Dienst keinen Zugangsschlüssel aus: ohne Sitzung antwortet er wie bei jedem
+  geschützten Bereich mit 401, mit Sitzung oder im Modus `none` mit „nicht gefunden“ (404)
 
 ### Requirement: Zeitangaben sind eindeutig
 
@@ -174,6 +174,6 @@ angelegt wurde. Ereignisse anderer Bereiche darf der Strom weiterhin enthalten.
 
 #### Scenario: Ereignisstrom mit Zugangsschlüssel
 
-- **WHEN** ein Client im Modus `paperless` den Ereignisstrom mit gültigem Zugangsschlüssel und
+- **WHEN** ein Client im Modus `oidc` den Ereignisstrom mit gültigem Zugangsschlüssel und
   ohne Cookie öffnet
 - **THEN** bleibt die Verbindung offen und liefert Ereignisse
