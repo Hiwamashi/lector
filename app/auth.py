@@ -185,16 +185,34 @@ SESSION_MAX_AGE = 30 * 24 * 3600  # 30 Tage, gleitend (bei jeder angemeldeten An
 # `last_seen_at` höchstens einmal pro Minute je Sitzung schreiben (SSE/Fragment-Polling).
 LAST_SEEN_WRITE_INTERVAL = timedelta(seconds=60)
 
+# Rückkehr von der Plattform sowie Beginn und Einlösung der vermittelten App-Anmeldung
+# (plattform-anmeldung D3, D4).
+API_LOGIN_START_PATH = "/api/v1/login/start"
+API_LOGIN_EXCHANGE_PATH = "/api/v1/login/exchange"
 # Ohne Sitzung zugänglich (design.md D3). `/login` gilt für GET und POST. `/api/info` und
-# `/api/v1/login` sind die beiden offenen Pfade der App-Schnittstelle (ios-app D3).
-_OPEN_PATHS = {"/healthz", "/login", "/api/info", "/api/v1/login"}
+# `/api/v1/login` sind die beiden offenen Pfade der App-Schnittstelle (ios-app D3). Die Pfade
+# der Plattform-Anmeldung sind in BEIDEN Anmeldemodi offen: Im Modus `paperless` antworten
+# die Routen selbst mit 404 (Spec: kein 401), im Modus `oidc` führen sie die Anmeldung aus.
+_OPEN_PATHS = {
+    "/healthz",
+    "/login",
+    "/login/callback",
+    "/api/info",
+    "/api/v1/login",
+    API_LOGIN_START_PATH,
+    API_LOGIN_EXCHANGE_PATH,
+}
 _OPEN_PREFIXES = ("/static/",)
+# Anmeldemodi (`AUTH_MODE`), in denen die Zugangsprüfung greift; `none` ist durchlässig.
+AUTH_MODES = ("oidc", "paperless")
 
 # Zugangsschlüssel der App (ios-app D2): dieselbe `sid` wie im Cookie, aber mit eigenem Salt
 # signiert. Dadurch sind Cookie-Wert und Schlüssel nicht austauschbar.
 APP_TOKEN_SALT = "lector-app-token"
-# Pfad der Anmeldung über die Schnittstelle: von der Herkunftsprüfung ausgenommen (ios-app D3).
+# Pfade der Anmeldung über die Schnittstelle: von der Herkunftsprüfung ausgenommen (ios-app D3);
+# im Modus `oidc` gehört die Einlösung des Einmalcodes dazu (ein Browser sendet sie nie selbst).
 API_LOGIN_PATH = "/api/v1/login"
+_ORIGIN_EXEMPT_PATHS = {API_LOGIN_PATH, API_LOGIN_EXCHANGE_PATH}
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -214,12 +232,13 @@ def auth_context(scope: Scope) -> tuple[Any, str] | None:
     Die App wird beim Import erzeugt, die Settings stehen aber erst im Lifespan fest. Die
     Middleware ist deshalb immer eingehängt und entscheidet pro Anfrage am ``app.state``
     (vom Lifespan gesetzt). Fehlt der Zustand (Start fehlgeschlagen) oder gilt
-    ``AUTH_MODE=none``, ist sie vollständig durchlässig.
+    ``AUTH_MODE=none``, ist sie vollständig durchlässig. In beiden Anmeldemodi (``oidc``,
+    ``paperless``) gilt dieselbe Zugangsprüfung.
     """
     state = getattr(scope.get("app"), "state", None)
     settings = getattr(state, "settings", None)
     secret = getattr(state, "session_secret", None)
-    if settings is None or not secret or settings.auth_mode != "paperless":
+    if settings is None or not secret or settings.auth_mode not in AUTH_MODES:
         return None
     return settings, secret
 
@@ -397,7 +416,7 @@ class AuthMiddleware:
 
         # Die Anmeldung über die Schnittstelle ist von der Herkunftsprüfung ausgenommen; sie
         # verlangt dafür `Content-Type: application/json` (ios-app D3).
-        if path != API_LOGIN_PATH and not origin_allowed(
+        if path not in _ORIGIN_EXEMPT_PATHS and not origin_allowed(
             method,
             request.url.scheme,
             request.headers.get("host", ""),

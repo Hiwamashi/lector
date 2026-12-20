@@ -3,10 +3,44 @@ import Foundation
 // Abbild des „Schnittstellenvertrags v1“ (openspec/changes/archive/2026-10-13-ios-app/design.md, Anhang).
 // Schlüssel kommen als snake_case und werden von `JSONKodierung` in camelCase gelesen.
 
-/// Zugangsmodus des Dienstes (`AUTH_MODE`).
-enum AuthModus: String, Codable, Sendable, Equatable {
+/// Zugangsmodus des Dienstes (`AUTH_MODE`). Ein Wert, den diese App-Version nicht kennt, ist kein
+/// Decodierfehler, sondern `unbekannt`: Die Einrichtung fordert dann zum Aktualisieren der App auf.
+enum AuthModus: Codable, Sendable, Equatable, RawRepresentable {
     case none
     case paperless
+    case oidc
+    case unbekannt(String)
+
+    init(rawValue: String) {
+        switch rawValue {
+        case "none": self = .none
+        case "paperless": self = .paperless
+        case "oidc": self = .oidc
+        default: self = .unbekannt(rawValue)
+        }
+    }
+
+    var rawValue: String {
+        switch self {
+        case .none: "none"
+        case .paperless: "paperless"
+        case .oidc: "oidc"
+        case .unbekannt(let wert): wert
+        }
+    }
+
+    init(from decoder: any Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    var istBekannt: Bool {
+        if case .unbekannt = self { false } else { true }
+    }
 }
 
 /// `GET /api/info`
@@ -32,7 +66,13 @@ struct LoginAnfrage: Encodable, Equatable, Sendable {
     }
 }
 
-/// `POST /api/v1/login`, Antwort 200
+/// `POST /api/v1/login/exchange`, Rumpf: der Einmalcode aus der Rückkehradresse und der PKCE-Verifier.
+struct LoginAustauschAnfrage: Encodable, Equatable, Sendable {
+    let code: String
+    let verifier: String
+}
+
+/// `POST /api/v1/login` und `POST /api/v1/login/exchange`, Antwort 200
 struct LoginAntwort: Decodable, Equatable, Sendable {
     let token: String
     let username: String

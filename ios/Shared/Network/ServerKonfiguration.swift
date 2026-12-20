@@ -23,7 +23,7 @@ struct ServerKonfiguration: Sendable, Equatable {
     }
 
     var authModus: AuthModus? {
-        defaults.string(forKey: Self.modusSchluessel).flatMap { AuthModus(rawValue: $0) }
+        defaults.string(forKey: Self.modusSchluessel).map { AuthModus(rawValue: $0) }
     }
 
     /// Nur für bestätigte Adressen aufrufen (nach `ServerPruefung`).

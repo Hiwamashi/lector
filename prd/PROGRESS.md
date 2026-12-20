@@ -695,7 +695,7 @@ PDFs aus Mail, beide bis „Fertig“ verarbeitet). Die übrige Geräteabnahme (
 Live-Strom durch den Proxy, E-Rechnung, Freigabe, Randfälle des Teilen-Menüs) ist auf Wunsch
 zurückgestellt; Fehler aus dem Alltag werden nachgemeldet. Checkliste:
 `feature-documentation/ios-app/abnahme.md`. Build 0.1.0 (2) mit dem Scan-Fix ist seit 2026-10-16 bei
-TestFlight; für den nächsten Upload `CURRENT_PROJECT_VERSION` in `ios/project.yml` auf 3 erhöhen. Vor einer Veröffentlichung über
+TestFlight. Build 0.1.0 (3) mit der Anmeldung über die KIT-Plattform am 2026-12-20 hochgeladen; für den nächsten Upload `CURRENT_PROJECT_VERSION` in `ios/project.yml` auf 4 erhöhen. Vor einer Veröffentlichung über
 TestFlight hinaus fehlen noch ein echtes App-Symbol und die Prüfung des Privacy-Manifests.
 
 **Bewusste Entscheidungen bei der Umsetzung:**
@@ -1131,3 +1131,16 @@ sich auf die Kontrastanpassung für die OCR-Eingabe.
 
 Doku: `feature-documentation/bildvorverarbeitung.md`, `feature-documentation/sandwich-pdf.md`,
 `feature-documentation/chunk-teilergebnisse.md`, `feature-documentation/konfiguration.md`.
+
+## Anmeldung über die KIT-Plattform (Change `plattform-anmeldung`) — umgesetzt, Rollout offen
+
+Neuer Modus `AUTH_MODE=oidc`: Lector meldet über Authentik (`login.krinke-it.cloud`, Client
+`lector`) an, per Authorization Code + PKCE, und behält eigene Sitzungen. Die App meldet sich über
+das Anmeldefenster des Systems an (Einmalcode, URL-Schema `me.krinke.lector`). `paperless` bleibt
+als Rückfall bis zur Abnahme. Entscheidungen: `openspec/changes/plattform-anmeldung/design.md`,
+Doku: `feature-documentation/plattform-anmeldung.md`.
+
+**Stand (2026-12-20):** Server und App umgesetzt (pytest 1227, iOS-Tests grün), PR #32 offen.
+Plattformseite fertig (kit-platform PR #49). Die Discovery ist aus dem Lector-Container erreichbar.
+Build 0.1.0 (3) ist zu TestFlight hochgeladen. Offen: Merge und Image-Build, Umstellung in Komodo auf
+`oidc`, Abnahme im Browser und auf dem Gerät, Rückfalltest.

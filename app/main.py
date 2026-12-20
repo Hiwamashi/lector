@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum
 from pathlib import Path
 from typing import Annotated, BinaryIO
-from urllib.parse import parse_qsl, quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, File, Form, Query, Request, UploadFile
@@ -79,6 +79,19 @@ from .models import (
     SevdeskStatus,
 )
 from .ocr import get_adapter
+from .oidc import InvalidLogin, OidcClient, OidcError, PlatformUnreachable
+from .oidc_flow import (
+    APP_REDIRECT,
+    STATE_COOKIE,
+    STATE_COOKIE_MAX_AGE,
+    STATE_COOKIE_PATH,
+    app_error_redirect,
+    client_ip,
+    new_flow_state,
+    read_state_cookie,
+    same_secret,
+    sign_state_cookie,
+)
 from .paperless import LoginResult, obtain_token
 from .paperless_link import PaperlessLinker
 from .paperless_sync import PaperlessSync, _parse_paperless_date
@@ -90,6 +103,23 @@ from .worker import Worker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("lector.main")
+
+
+class _RedactCallbackQuery(logging.Filter):
+    """Kürzt in der Zugriffszeile von uvicorn die Anfrage `/login/callback?code=…&state=…`
+    auf den Pfad: Code und `state` der Plattform-Anmeldung gehören nicht ins Protokoll
+    (plattform-anmeldung D10)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            path, sep, _query = args[2].partition("?")
+            if sep and path == "/login/callback":
+                record.args = (*args[:2], f"{path}?…", *args[3:])
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_RedactCallbackQuery())
 
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -478,11 +508,26 @@ async def lifespan(app: FastAPI):
     if problems:
         _reject_startup(problems)
     warn_auth_proxy_config(settings)
-    # Nur im Modus `paperless` ein Wert (und nur dann entsteht `session.key`).
+    # Nur in einem Anmeldemodus (`oidc`, `paperless`) ein Wert (nur dann entsteht `session.key`).
     app.state.session_secret = load_session_secret(settings)
     app.state.login_throttle = LoginThrottle()
+    # Ein Client je App, damit Discovery und JWKS (1 h) wirken; Tests ersetzen ihn durch einen
+    # mit Transport. Zustand der Anmeldung (begonnene App-Anmeldungen, Einmalcodes) nur im RAM.
+    app.state.oidc = OidcClient.from_settings(settings) if settings.auth_mode == "oidc" else None
+    for name, value in new_flow_state().items():
+        setattr(app.state, name, value)
     bus = EventBus()
     repo = Repository(settings.db_path, notifier=bus.publish_threadsafe)
+    # Sitzungen anderer Herkunft verfallen beim Moduswechsel (D6); bei `none` alle.
+    foreign = repo.delete_web_sessions_not_from(
+        settings.auth_mode if settings.auth_mode != "none" else None
+    )
+    if foreign:
+        log.info(
+            "%s Web-Sitzung(en) anderer Herkunft beim Start entfernt (AUTH_MODE=%s)",
+            foreign,
+            settings.auth_mode,
+        )
     purged = repo.purge_web_sessions()
     if purged:
         log.info("%s abgelaufene Web-Sitzung(en) beim Start entfernt", purged)
@@ -605,9 +650,12 @@ def _login_page(
     next_url: str = "",
     message: str | None = None,
     kind: str = "alert",
+    status_code: int = 200,
+    retry_url: str | None = None,
 ) -> HTMLResponse:
-    """Rendert die Anmeldeseite (Status 200, auch bei Fehlern). Das Passwort wird nie
-    zurückgegeben, der Nutzername schon."""
+    """Rendert die Anmeldeseite (Status 200, auch bei Fehlern des Formulars). Das Passwort
+    wird nie zurückgegeben, der Nutzername schon. Im Modus `oidc` gibt es kein Formular,
+    nur den Hinweis und den Link zum Neuversuch (`retry_url`, sonst `/login`)."""
     settings: Settings = request.app.state.settings
     return templates.TemplateResponse(
         request,
@@ -618,8 +666,69 @@ def _login_page(
             "message": message,
             "message_kind": kind,
             "insecure_hint": settings.session_cookie_secure and request.url.scheme == "http",
+            "platform": settings.auth_mode == "oidc",
+            "retry_url": retry_url,
         },
+        status_code=status_code,
     )
+
+
+# Hinweise der Plattform-Anmeldung (Modus `oidc`): Grund -> (Status, Text).
+_PLATFORM_PROBLEMS = {
+    "abgelehnt": (
+        200,
+        "Die Anmeldung wurde abgelehnt oder abgebrochen. Möglicherweise hat dieses Konto "
+        "keinen Zugang zu Lector.",
+    ),
+    "nicht_erreichbar": (
+        503,
+        "Die Plattform-Anmeldung ist derzeit nicht erreichbar. Bitte später erneut versuchen.",
+    ),
+    "abgelaufen": (
+        400,
+        "Die Anmeldung ist abgelaufen oder wurde nicht über diese Seite begonnen. "
+        "Bitte erneut anmelden.",
+    ),
+    "fehlgeschlagen": (
+        401,
+        "Die Anmeldung konnte nicht bestätigt werden. Bitte erneut versuchen.",
+    ),
+}
+
+
+def _platform_problem(
+    request: Request, reason: str, *, retry_url: str | None = None, clear_state: bool = False
+) -> HTMLResponse:
+    """Hinweisseite der Plattform-Anmeldung mit Link zum Neuversuch (keine Sitzung)."""
+    status, message = _PLATFORM_PROBLEMS[reason]
+    response = _login_page(request, message=message, status_code=status, retry_url=retry_url)
+    response.headers["Cache-Control"] = "no-store"
+    if clear_state:
+        _clear_state_cookie(response)
+    return response
+
+
+def _clear_state_cookie(response: Response) -> None:
+    response.delete_cookie(STATE_COOKIE, path=STATE_COOKIE_PATH)
+
+
+def _normalized_host(netloc: str, scheme: str) -> str:
+    """Host einer Adresse ohne Standard-Port, kleingeschrieben (für den Vergleich)."""
+    host = netloc.strip().lower()
+    default = {"https": ":443", "http": ":80"}.get(scheme, "")
+    return host[: -len(default)] if default and host.endswith(default) else host
+
+
+def _is_public_host(request: Request, settings: Settings) -> bool:
+    """Stimmt der Host der Anfrage mit `LECTOR_PUBLIC_URL` überein (D3, D5)?"""
+    public = urlsplit(settings.lector_public_url)
+    return _normalized_host(request.headers.get("host", ""), public.scheme) == _normalized_host(
+        public.netloc, public.scheme
+    )
+
+
+def _oidc_client(request: Request) -> OidcClient:
+    return request.app.state.oidc
 
 
 def _auth_routes_absent() -> Response:
@@ -680,14 +789,160 @@ async def authenticate(
     return result, None
 
 
+async def _begin_platform_login(request: Request, settings: Settings, next: str | None):
+    """`GET /login` im Modus `oidc` (D3): erst zur öffentlichen Adresse, dann State-Cookie und
+    302 zur Plattform; ist sie nicht erreichbar, eine Seite mit eigenem Grund."""
+    target = safe_next(next)
+    if not _is_public_host(request, settings):
+        query = f"?next={quote(target, safe='')}" if target != "/" else ""
+        return RedirectResponse(f"{settings.lector_public_url.rstrip('/')}/login{query}", 302)
+    ip = client_ip(request)
+    try:
+        flow = await _oidc_client(request).authorization_request()
+    except OidcError as exc:
+        log.warning("Plattform-Anmeldung nicht möglich: ip=%s grund=%s", ip, exc)
+        return _platform_problem(request, "nicht_erreichbar")
+    log.info("Plattform-Anmeldung begonnen: ip=%s", ip)
+    response = RedirectResponse(flow.url, status_code=302)
+    response.set_cookie(
+        STATE_COOKIE,
+        sign_state_cookie(
+            request.app.state.session_secret,
+            state=flow.state,
+            nonce=flow.nonce,
+            verifier=flow.code_verifier,
+            next_url=target,
+        ),
+        max_age=STATE_COOKIE_MAX_AGE,
+        path=STATE_COOKIE_PATH,
+        httponly=True,
+        # Lax (nicht Strict): Die Rückkehr von der Plattform ist eine cross-site-Navigation,
+        # das Cookie muss dort mitgehen (D3). Es enthält nur Zufallswerte.
+        samesite="lax",
+        secure=settings.session_cookie_secure,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/login", response_class=HTMLResponse)
 async def login_form(request: Request, next: str | None = Query(None)):
     if not auth_active(request):
         return _auth_routes_absent()
     if request.session.get("user"):
         return RedirectResponse("/", status_code=303)
+    settings: Settings = request.app.state.settings
+    if settings.auth_mode == "oidc":
+        return await _begin_platform_login(request, settings, next)
     target = safe_next(next)
     return _login_page(request, next_url=target if target != "/" else "")
+
+
+@app.get("/login/callback", response_class=HTMLResponse)
+async def login_callback(
+    request: Request,
+    code: str | None = Query(None),
+    state: str | None = Query(None),
+    error: str | None = Query(None),
+):
+    """Rückkehr von der Plattform (D3, D4): erkennt App-Anmeldungen an `state` im Speicher,
+    sonst gilt die Prüfung gegen das State-Cookie des Browsers."""
+    settings: Settings = request.app.state.settings
+    if settings.auth_mode != "oidc":
+        return _auth_routes_absent()
+    repo: Repository = request.app.state.repo
+    # Ungenutzte Einmalcodes verfallen mit ihrer Sitzung (D4: Sitzung ohne Schlüssel räumen).
+    for expired in request.app.state.login_codes.purge():
+        repo.delete_web_session(expired.sid)
+    ip = client_ip(request)
+    pending = request.app.state.pending_logins.take(state) if state else None
+    if pending is not None:
+        return await _finish_app_login(request, pending, code, error, ip)
+    return await _finish_browser_login(request, code, state, error, ip)
+
+
+async def _verified_identity(
+    request: Request, code: str | None, verifier: str, nonce: str, ip: str
+):
+    """Tauscht den Code. Liefert `(Identity, None)` oder `(None, Grund)` mit dem Grund
+    `nicht_erreichbar`/`fehlgeschlagen`; der Grund steht samt Ursache im Protokoll (nie Code,
+    Token oder Geheimnis)."""
+    if not code:
+        log.warning("Plattform-Anmeldung fehlgeschlagen: ip=%s grund=kein Code", ip)
+        return None, "fehlgeschlagen"
+    try:
+        return await _oidc_client(request).exchange_code(code, verifier, nonce), None
+    except PlatformUnreachable as exc:
+        log.warning("Plattform-Anmeldung nicht möglich: ip=%s grund=%s", ip, exc)
+        return None, "nicht_erreichbar"
+    except InvalidLogin as exc:
+        log.warning("Plattform-Anmeldung fehlgeschlagen: ip=%s grund=%s", ip, exc)
+        return None, "fehlgeschlagen"
+
+
+async def _finish_browser_login(
+    request: Request, code: str | None, state: str | None, error: str | None, ip: str
+) -> Response:
+    saved = read_state_cookie(request.app.state.session_secret, request.cookies.get(STATE_COOKIE))
+    used = request.app.state.used_states
+    if saved is None or not state or not same_secret(saved["state"], state) or state in used:
+        log.warning("Plattform-Anmeldung abgewiesen: ip=%s grund=keine begonnene Anmeldung", ip)
+        return _platform_problem(request, "abgelaufen", clear_state=True)
+    used.put(state, None)  # jede begonnene Anmeldung nur einmal abschließen
+    if error:
+        log.warning("Plattform-Anmeldung abgelehnt: ip=%s fehler=%.60r", ip, error)
+        return _platform_problem(request, "abgelehnt", clear_state=True)
+    identity, reason = await _verified_identity(
+        request, code, saved["verifier"], saved["nonce"], ip
+    )
+    if identity is None:
+        return _platform_problem(request, reason, clear_state=True)
+    repo: Repository = request.app.state.repo
+    # Rotation wie bei der Anmeldung per Formular: immer eine neue sid.
+    old_sid = request.session.get("sid")
+    if old_sid:
+        repo.delete_web_session(old_sid)
+    request.session.clear()
+    request.session["sid"] = repo.create_web_session(identity.username, auth_source="oidc")
+    request.session["user"] = identity.username
+    log.info("Plattform-Anmeldung erfolgreich: ip=%s nutzer=%r", ip, identity.username)
+    # 200 mit Meta-Refresh statt 302 (D3): Das Strict-Sitzungs-Cookie geht in der cross-site-
+    # Kette nicht mit; die Navigation ab dieser Seite ist same-site.
+    response = templates.TemplateResponse(
+        request, "login_weiter.html", {"target": safe_next(saved["next"])}
+    )
+    response.headers["Cache-Control"] = "no-store"
+    _clear_state_cookie(response)
+    return response
+
+
+async def _finish_app_login(
+    request: Request, pending, code: str | None, error: str | None, ip: str
+) -> Response:
+    """Abschluss einer App-Anmeldung. Jeder Fehler endet als 302 auf die Rückkehradresse der App
+    mit `error=<grund>` (kein HTML im Anmeldefenster)."""
+    if error:
+        log.warning("App-Anmeldung über die Plattform abgelehnt: ip=%s fehler=%.60r", ip, error)
+        return app_error_redirect("denied")
+    identity, reason = await _verified_identity(request, code, pending.verifier, pending.nonce, ip)
+    if identity is None:
+        return app_error_redirect(
+            "platform_unavailable" if reason == "nicht_erreichbar" else "failed"
+        )
+    repo: Repository = request.app.state.repo
+    sid = repo.create_web_session(identity.username, auth_source="oidc")
+    one_time, expired = request.app.state.login_codes.issue(sid, pending.challenge)
+    for entry in expired:
+        repo.delete_web_session(entry.sid)
+    if one_time is None:
+        # Speicher der Einmalcodes voll: nichts verdrängen, diese Anmeldung scheitert.
+        repo.delete_web_session(sid)
+        log.warning("App-Anmeldung abgewiesen: ip=%s grund=Einmalcodes voll", ip)
+        return app_error_redirect("failed")
+    log.info("App-Anmeldung über die Plattform erfolgreich: ip=%s nutzer=%r", ip, identity.username)
+    response = RedirectResponse(f"{APP_REDIRECT}?{urlencode({'code': one_time})}", 302)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.post("/login", response_class=HTMLResponse)
@@ -698,7 +953,8 @@ async def login_submit(
     code: Annotated[str, Form()] = "",
     next: Annotated[str, Form()] = "",
 ):
-    if not auth_active(request):
+    # Im Modus `oidc` nimmt Lector keine Passwörter an (D3, D10).
+    if request.app.state.settings.auth_mode != "paperless" or not auth_active(request):
         return _auth_routes_absent()
     username = username.strip()
     target = safe_next(next)
@@ -741,7 +997,26 @@ async def logout(request: Request):
         repo: Repository = request.app.state.repo
         repo.delete_web_session(sid)
     request.session.clear()
+    if request.app.state.settings.auth_mode == "oidc":
+        return await _platform_logout_response(request)
     return RedirectResponse("/login", status_code=303)
+
+
+async def _platform_logout_response(request: Request) -> Response:
+    """Abmelden im Modus `oidc` (D8): 200-Seite mit Meta-Refresh und sichtbarem Link zur
+    Abmeldeseite der Plattform (ohne `id_token_hint`). Ein 303 scheitert an der CSP
+    (`form-action 'self'` gilt in Chromium auch für Weiterleitungen nach dem Absenden des
+    Formulars), eine Erweiterung der Richtlinie ist deshalb nicht nötig. Ohne erreichbare
+    Plattform (oder Endpunkt) die eigene Seite `Abgemeldet`. Nach `/login` wird bewusst nicht
+    geleitet: Die Plattform-Sitzung würde sofort wieder anmelden."""
+    try:
+        target = await _oidc_client(request).end_session_endpoint()
+    except OidcError as exc:
+        log.warning("Abmeldeseite der Plattform nicht erreichbar: %s", exc)
+        target = None
+    response = templates.TemplateResponse(request, "abgemeldet.html", {"target": target})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/auth/status")

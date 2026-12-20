@@ -25,9 +25,13 @@ Entwicklung wird optional eine `.env` gelesen (`.env.example` als Vorlage).
 | `PARTIAL_SUFFIXES` | `.tmp,.part,.crdownload` | nie-fertig-Suffixe |
 | `DOCAI_MAX_PAGES_PER_MINUTE` | 120 | Throttling gegen Quota |
 | `PUID`/`PGID` | 1000 | Eigentümerschaft der Ausgabe in `consume` |
-| `AUTH_MODE` | `none` | Zugangsmodus: `none` (offen) oder `paperless` (Anmeldung über Paperless). Siehe [web-zugang.md](web-zugang.md) |
-| `LECTOR_SECRET_KEY` | — | Signierschlüssel Sitzungs-Cookies (bei `AUTH_MODE=paperless`). Leer = Datei `session.key` neben der DB. Siehe [web-zugang.md](web-zugang.md) |
-| `SESSION_COOKIE_SECURE` | false | true = Cookie nur über HTTPS (Betrieb hinter TLS-Proxy). Nur bei `AUTH_MODE=paperless` und HTTPS sinnvoll. Siehe [web-zugang.md](web-zugang.md) |
+| `AUTH_MODE` | `none` | Zugangsmodus: `none` (offen), `oidc` (Anmeldung über die KIT-Plattform) oder `paperless` (Anmeldung über Paperless, nur Rückfall im Übergang). `PAPERLESS_URL` ist nur bei `paperless` Pflicht. Siehe [web-zugang.md](web-zugang.md) |
+| `OIDC_ISSUER` | — | Pflicht bei `AUTH_MODE=oidc`, `https`. Aussteller der Anwendung „lector“ bei der Plattform, mit abschließendem `/`. Aus der Aussteller-Adresse folgt die Discovery |
+| `OIDC_CLIENT_ID` | — | Pflicht bei `AUTH_MODE=oidc`. Client-Kennung; Herkunft Keeper `platform/lector-oidc` |
+| `OIDC_CLIENT_SECRET` | — | Pflicht bei `AUTH_MODE=oidc`. Client-Geheimnis; Herkunft Keeper `platform/lector-oidc`, nur in der Stack-Umgebung, nie im Repo, nie in Antworten oder im Protokoll |
+| `LECTOR_PUBLIC_URL` | — | Pflicht bei `AUTH_MODE=oidc`, `https`, ohne Pfad, Query und Fragment (sonst Beanstandung beim Start; ein einzelner `/` ist erlaubt). Feste öffentliche Adresse des Dienstes; die Redirect-URI ist `<Adresse>/login/callback` |
+| `LECTOR_SECRET_KEY` | — | Signierschlüssel Sitzungs-Cookies (bei `AUTH_MODE=oidc` und `paperless`). Leer = Datei `session.key` neben der DB. Siehe [web-zugang.md](web-zugang.md) |
+| `SESSION_COOKIE_SECURE` | false | true = Cookie nur über HTTPS (Betrieb hinter TLS-Proxy). Nur bei `AUTH_MODE=oidc` oder `paperless` und HTTPS sinnvoll. Siehe [web-zugang.md](web-zugang.md) |
 | `FORWARDED_ALLOW_IPS` | — | uvicorn vertraut `X-Forwarded-*`-Headern nur von dieser Adresse (Proxy-Konfiguration). Siehe [web-zugang.md](web-zugang.md#proxy-einrichtung-öffentlicher-betrieb) |
 
 ## Paperless-Verknüpfung

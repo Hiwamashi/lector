@@ -25,12 +25,14 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, PlainSerializer
 
 from .auth import auth_active, sign_app_token
 from .decisions import DecisionResult, discard_document, release_document
 from .models import DocStatus, Document
+from .oidc import OidcError
+from .oidc_flow import APP_REDIRECT, PendingLogin, app_error_redirect, client_ip
 from .paperless import LoginResult
 from .repository import Repository
 
@@ -235,6 +237,11 @@ class LoginIn(BaseModel):
     code: str | None = None
 
 
+class ExchangeIn(BaseModel):
+    code: str
+    verifier: str
+
+
 class LoginOut(BaseModel):
     token: str
     username: str
@@ -255,11 +262,24 @@ class UploadOut(BaseModel):
 
 
 async def _require_auth_mode(request: Request) -> None:
-    """Anmeldung und Abmeldung gibt es nur im Modus `paperless`; sonst 404 (wie
+    """Abmeldung gibt es in beiden Anmeldemodi (`oidc`, `paperless`); im Modus `none` 404 (wie
     `main._auth_routes_absent`). Als Voraussetzung statt im Rumpf, damit sie vor der
     Prüfung des Körpers greift."""
     if not auth_active(request):
         raise ApiError(404, "not_found", "Diese Funktion gibt es im Modus ohne Anmeldung nicht.")
+
+
+async def _require_paperless_mode(request: Request) -> None:
+    """Die Anmeldung mit Nutzername und Passwort gibt es nur im Modus `paperless`; sonst 404
+    mit Fehlercode (im Modus `oidc` läuft die Anmeldung über die Plattform)."""
+    if request.app.state.settings.auth_mode != "paperless":
+        raise ApiError(404, "not_found", "Diese Anmeldung gibt es in diesem Modus nicht.")
+
+
+async def _require_oidc_mode(request: Request) -> None:
+    """Die vermittelte Plattform-Anmeldung der App gibt es nur im Modus `oidc`; sonst 404."""
+    if request.app.state.settings.auth_mode != "oidc":
+        raise ApiError(404, "not_found", "Diese Anmeldung gibt es in diesem Modus nicht.")
 
 
 async def _require_json(request: Request) -> None:
@@ -303,7 +323,7 @@ def _invalid_credentials() -> ApiError:
 @router.post(
     "/api/v1/login",
     response_model=LoginOut,
-    dependencies=[Depends(_require_auth_mode), Depends(_require_json)],
+    dependencies=[Depends(_require_paperless_mode), Depends(_require_json)],
 )
 async def login(request: Request, body: LoginIn):
     from . import main
@@ -329,6 +349,72 @@ async def login(request: Request, body: LoginIn):
             "Paperless ist nicht erreichbar. Bitte später erneut versuchen.",
         )
     raise _invalid_credentials()
+
+
+# Aufbau einer PKCE-`challenge` (S256, base64url ohne Auffüllung, 43 Zeichen).
+_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+@router.get("/api/v1/login/start", dependencies=[Depends(_require_oidc_mode)])
+async def login_start(
+    request: Request,
+    challenge: str | None = None,
+    redirect_uri: str | None = None,
+    redirect: str | None = None,
+) -> Response:
+    """Beginnt die vermittelte App-Anmeldung (plattform-anmeldung D4): merkt sich die Anmeldung
+    unter `state` und leitet zur Plattform. Die Rückkehradresse ist fest (`APP_REDIRECT`); ein
+    Parameter mit einer anderen wird abgelehnt, ohne dorthin zu leiten. Funktioniert auch über
+    die Adresse im lokalen Netz: Ein Cookie braucht diese Anmeldung nicht.
+
+    Fehler des Programms (ungültige `challenge`, fremde Rückkehradresse) bleiben 400 mit
+    JSON. Jeder andere Fehler antwortet mit 302 auf `me.krinke.lector://anmeldung?error=<grund>`
+    (`platform_unavailable`, `throttled`), damit sich das Anmeldefenster der App schließt."""
+    if any(value not in (None, APP_REDIRECT) for value in (redirect_uri, redirect)):
+        raise ApiError(400, "invalid_request", "Diese Rückkehradresse ist nicht zulässig.")
+    if challenge is None or not _CHALLENGE.fullmatch(challenge):
+        raise ApiError(400, "invalid_request", "Die Anfrage ist ungültig. Bitte Angaben prüfen.")
+    ip = client_ip(request)
+    if not request.app.state.start_throttle.allow(ip):
+        log.warning("App-Anmeldung gebremst: ip=%s", ip)
+        return app_error_redirect("throttled")
+    try:
+        flow = await request.app.state.oidc.authorization_request()
+    except OidcError as exc:
+        log.warning("App-Anmeldung nicht möglich: ip=%s grund=%s", ip, exc)
+        return app_error_redirect("platform_unavailable")
+    pending = PendingLogin(nonce=flow.nonce, verifier=flow.code_verifier, challenge=challenge)
+    if not request.app.state.pending_logins.add(flow.state, pending):
+        log.warning("App-Anmeldung abgewiesen: ip=%s grund=Speicher voll", ip)
+        return app_error_redirect("throttled")
+    log.info("App-Anmeldung über die Plattform begonnen: ip=%s", ip)
+    return RedirectResponse(flow.url, status_code=302, headers={"Cache-Control": "no-store"})
+
+
+@router.post(
+    "/api/v1/login/exchange",
+    response_model=LoginOut,
+    dependencies=[Depends(_require_oidc_mode), Depends(_require_json)],
+)
+async def login_exchange(request: Request, body: ExchangeIn) -> LoginOut:
+    """Löst den Einmalcode gegen den Zugangsschlüssel ein (D4). Jeder Fehlschlag (unbekannter,
+    abgelaufener, bereits eingelöster Code, falscher Nachweis) antwortet gleich mit 401
+    `invalid_credentials`. Nach einem falschen Nachweis ist der Code verbraucht."""
+    repo = _repo(request)
+    codes = request.app.state.login_codes
+    for expired in codes.purge():
+        repo.delete_web_session(expired.sid)
+    ip = client_ip(request)
+    sid, discard = codes.redeem(body.code, body.verifier)
+    if discard:
+        repo.delete_web_session(discard)
+    row = repo.get_web_session(sid) if sid else None
+    if row is None:
+        log.warning("App-Anmeldung über die Plattform: Einlösung abgewiesen: ip=%s", ip)
+        raise _invalid_credentials()
+    username = row[0]
+    log.info("App-Anmeldung über die Plattform eingelöst: ip=%s nutzer=%r", ip, username)
+    return LoginOut(token=sign_app_token(request.app.state.session_secret, sid), username=username)
 
 
 @router.post("/api/v1/logout", status_code=204, dependencies=[Depends(_require_auth_mode)])

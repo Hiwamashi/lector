@@ -823,15 +823,19 @@ class Repository:
     # ---- Web-Sitzungen (AUTH_MODE=paperless) ----------------------------------
     # Lösen bewusst keinen Notifier/SSE-Token aus: Sitzungen sind kein UI-Zustand.
 
-    def create_web_session(self, username: str, now: datetime | None = None) -> str:
-        """Legt eine neue Sitzung an und liefert ihre serverseitig erzeugte, zufällige `sid`."""
+    def create_web_session(
+        self, username: str, now: datetime | None = None, auth_source: str = "paperless"
+    ) -> str:
+        """Legt eine neue Sitzung an und liefert ihre serverseitig erzeugte, zufällige `sid`.
+
+        `auth_source` hält den Anmeldeweg fest (`paperless` | `oidc`, design.md D6)."""
         stamp = _ts(now)
         sid = secrets.token_urlsafe(32)
         with self._lock:
             self._conn.execute(
-                "INSERT INTO web_sessions (id, username, created_at, last_seen_at) "
-                "VALUES (?, ?, ?, ?)",
-                (sid, username, stamp, stamp),
+                "INSERT INTO web_sessions (id, username, created_at, last_seen_at, auth_source) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (sid, username, stamp, stamp, auth_source),
             )
             self._conn.commit()
         return sid
@@ -859,6 +863,28 @@ class Repository:
         with self._lock:
             self._conn.execute("DELETE FROM web_sessions WHERE id = ?", (sid,))
             self._conn.commit()
+
+    def get_web_session_source(self, sid: str) -> str | None:
+        """Anmeldeweg (`paperless` | `oidc`) der Sitzung oder `None`, wenn sie unbekannt ist."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT auth_source FROM web_sessions WHERE id = ?", (sid,)
+            ).fetchone()
+        return None if row is None else row["auth_source"]
+
+    def delete_web_sessions_not_from(self, auth_source: str | None) -> int:
+        """Löscht alle Sitzungen, deren Anmeldeweg nicht `auth_source` ist (design.md D6).
+
+        `None` löscht alle Sitzungen (Modus `none`). Liefert die Zahl gelöschter Zeilen."""
+        with self._lock:
+            if auth_source is None:
+                cur = self._conn.execute("DELETE FROM web_sessions")
+            else:
+                cur = self._conn.execute(
+                    "DELETE FROM web_sessions WHERE auth_source != ?", (auth_source,)
+                )
+            self._conn.commit()
+            return cur.rowcount
 
     def purge_web_sessions(
         self,

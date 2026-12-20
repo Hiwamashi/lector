@@ -26,11 +26,16 @@ final class SitzungsModell {
     private let sitzung: AuthSession
     private let konfiguration: ServerKonfiguration
     private let transport: any Transport
+    private let webAnmeldung: any WebAnmeldung
 
-    init(sitzung: AuthSession, konfiguration: ServerKonfiguration, transport: any Transport, anfangszustand: Sitzungszustand) {
+    init(
+        sitzung: AuthSession, konfiguration: ServerKonfiguration, transport: any Transport,
+        webAnmeldung: any WebAnmeldung = SystemWebAnmeldung(), anfangszustand: Sitzungszustand
+    ) {
         self.sitzung = sitzung
         self.konfiguration = konfiguration
         self.transport = transport
+        self.webAnmeldung = webAnmeldung
         self.zustand = anfangszustand
         self.serverAdresse = konfiguration.adresse
         self.authModus = konfiguration.authModus
@@ -41,7 +46,7 @@ final class SitzungsModell {
     /// Im Modus `none` gibt es keine Anmeldung, auch ohne Schlüssel.
     var anmeldungNoetig: Bool { authModus != AuthModus.none && zustand == .anmeldungNoetig }
 
-    /// Abmelden bietet nur der Modus `paperless`: Ohne Anmeldung gibt es nichts abzumelden.
+    /// Abmelden bietet jeder Modus mit Anmeldung (`paperless`, `oidc`): Ohne Anmeldung gibt es nichts abzumelden.
     var kannAbmelden: Bool { authModus != AuthModus.none }
 
     /// Folgt dem Zustand der Sitzung, bis das Modell verschwindet.
@@ -82,6 +87,8 @@ final class SitzungsModell {
             return
         } catch ServerPruefung.Fehler.andereVersion(let gemeldet) {
             serverHinweis = EinrichtungsModell.text(fuer: .andereVersion(gemeldet: gemeldet))
+        } catch ServerPruefung.Fehler.unbekannterZugangsmodus(let modus) {
+            serverHinweis = EinrichtungsModell.text(fuer: .unbekannterZugangsmodus(modus))
         } catch {
             serverHinweis = EinrichtungsModell.text(fuer: .keinLector)
         }
@@ -100,6 +107,20 @@ final class SitzungsModell {
                 nutzername: nutzername.trimmingCharacters(in: .whitespaces), passwort: passwort, code: code)
         } catch {
             mfaErforderlich = (error as? AnmeldeFehler) == .mfaErforderlich
+            fehlermeldung = Self.text(fuer: error)
+        }
+    }
+
+    /// Modus `oidc`: Anmeldefenster der Plattform. Abbruch durch die Person lässt keine Meldung zurück.
+    func anmeldenUeberPlattform() async {
+        guard !laeuft else { return }
+        laeuft = true
+        fehlermeldung = nil
+        mfaErforderlich = false
+        defer { laeuft = false }
+        do {
+            _ = try await sitzung.anmeldenUeberPlattform(web: webAnmeldung)
+        } catch {
             fehlermeldung = Self.text(fuer: error)
         }
     }
@@ -139,6 +160,10 @@ final class SitzungsModell {
         case .gebremst: "Zu viele Anmeldeversuche. Bitte warte einen Moment und versuche es dann erneut."
         case .keinNetz: "Keine Verbindung zum Lector-Dienst. Bitte prüfe das Netz und versuche es erneut."
         case .keineServeradresse: "Es ist noch keine Serveradresse eingerichtet."
+        case .plattformAnmeldungFehlgeschlagen: "Die Anmeldung über die KIT-Plattform ist fehlgeschlagen. Bitte versuche es erneut."
+        case .plattformNichtErreichbar: "Die KIT-Plattform ist nicht erreichbar. Bitte später erneut versuchen."
+        case .plattformAbgelehnt: "Die Anmeldung wurde von der KIT-Plattform abgelehnt oder abgebrochen."
+        case .plattformGedrosselt: "Zu viele Anmeldeversuche. Bitte später erneut versuchen."
         case .unerwartet: "Die Anmeldung ist gerade nicht möglich. Bitte versuche es später erneut."
         }
     }

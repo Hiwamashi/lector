@@ -168,7 +168,7 @@ CREATE TABLE IF NOT EXISTS sevdesk_sync_state (
 );
 
 -- ----------------------------------------------------------------------------
--- Web-Anmeldung (AUTH_MODE=paperless): serverseitige Sitzungsliste. Das signierte Cookie
+-- Web-Anmeldung (AUTH_MODE=oidc|paperless): serverseitige Sitzungsliste. Das signierte Cookie
 -- trägt nur die `id`; gültig ist eine Sitzung, solange sie hier steht und weder 30 Tage
 -- Leerlauf (last_seen_at) noch 90 Tage seit der Anmeldung (created_at) überschritten sind.
 -- Zeitstempel UTC im Format 'YYYY-MM-DD HH:MM:SS'.
@@ -177,7 +177,8 @@ CREATE TABLE IF NOT EXISTS web_sessions (
     id           TEXT PRIMARY KEY,
     username     TEXT NOT NULL,
     created_at   TEXT NOT NULL,
-    last_seen_at TEXT NOT NULL
+    last_seen_at TEXT NOT NULL,
+    auth_source  TEXT NOT NULL DEFAULT 'paperless'
 );
 
 CREATE INDEX IF NOT EXISTS idx_web_sessions_last_seen ON web_sessions(last_seen_at);
@@ -211,6 +212,8 @@ _MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("documents", "paperless_id", "INTEGER"),
     ("documents", "paperless_link", "TEXT"),
     ("documents", "paperless_checked_at", "TEXT"),
+    # Herkunft der Web-Sitzung: 'paperless' | 'oidc' (Change plattform-anmeldung, D6).
+    ("web_sessions", "auth_source", "TEXT NOT NULL DEFAULT 'paperless'"),
 )
 
 

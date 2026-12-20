@@ -10,7 +10,9 @@ import UIKit
 ///   eigene `UserDefaults`-Suite (bei jedem Start geleert).
 /// - `-UITEST_ADRESSE_GESETZT`: Die Serveradresse `https://lector.test` ist schon bestätigt.
 /// - `-UITEST_ANGEMELDET`: Ein Schlüssel liegt im Speicher (nur mit `-UITEST_ADRESSE_GESETZT` sinnvoll).
-/// - `-UITEST_AUTH_MODUS <none|paperless>`: Zugangsmodus der Attrappe, Vorgabe `paperless`.
+/// - `-UITEST_AUTH_MODUS <none|paperless|oidc>`: Zugangsmodus der Attrappe, Vorgabe `paperless`.
+///   Im Modus `oidc` kehrt das Anmeldefenster (`UITestWebAnmeldung`) sofort mit einem Code zurück,
+///   außer mit `-UITEST_WEB_ABBRUCH`: Dann bricht die Person ab.
 /// - `-UITEST_LIVE`: Der Ereignisstrom der Attrappe meldet nach 5 s einen Zustandswechsel
 ///   (Vorgang 2 wird fertig) und nach 7 s einen neuen Vorgang (8).
 /// - `-UITEST_TESTBILD`: Im Menü „Beleg übergeben“ erscheint „Testbild übergeben“; es umgeht Kamera
@@ -31,8 +33,9 @@ enum UITestStart {
         start.live = argumente.contains("-UITEST_LIVE")
         start.uploadFehler = argumente.contains("-UITEST_UPLOAD_FEHLER")
         start.uploadAbgelehnt = argumente.contains("-UITEST_UPLOAD_ABGELEHNT")
-        if let text = UserDefaults.standard.string(forKey: "UITEST_AUTH_MODUS"), let modus = AuthModus(rawValue: text) {
-            start.authModus = modus
+        start.webAbbruch = argumente.contains("-UITEST_WEB_ABBRUCH")
+        if let text = UserDefaults.standard.string(forKey: "UITEST_AUTH_MODUS") {
+            start.authModus = AuthModus(rawValue: text)
         }
         return start
     }
@@ -68,6 +71,17 @@ enum UITestStart {
 
     private static var istGehosteterUnitTest: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+}
+
+/// Anmeldefenster der Attrappe: kehrt sofort zurück, mit dem Code `attrappen-code` oder, mit
+/// `-UITEST_WEB_ABBRUCH`, als hätte die Person das Fenster geschlossen.
+struct UITestWebAnmeldung: WebAnmeldung {
+    let abbruch: Bool
+
+    func anmelden(startURL: URL, callbackScheme: String) async throws -> URL {
+        if abbruch { throw WebAnmeldungFehler.abgebrochen }
+        return URL(string: "\(callbackScheme)://anmeldung?code=attrappen-code")!
     }
 }
 
@@ -110,6 +124,12 @@ struct UITestTransport: Transport {
             return antwort(200, #"{"service":"lector","api_version":1,"auth_mode":"\#(authModus.rawValue)"}"#, request)
         case ("POST", "/api/v1/login"):
             return login(request)
+        case ("POST", "/api/v1/login/exchange"):
+            let rumpf = (request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] ?? [:]
+            if rumpf["code"] as? String == "attrappen-code", rumpf["verifier"] is String {
+                return antwort(200, #"{"token":"attrappen-schluessel","username":"plattform-nutzer"}"#, request)
+            }
+            return fehler(401, "invalid_credentials", "Anmeldung fehlgeschlagen.", request)
         case ("POST", "/api/v1/logout"):
             return antwort(204, "", request)
         case ("GET", "/api/v1/documents"):

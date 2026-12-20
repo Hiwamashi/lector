@@ -16,7 +16,21 @@ enum AnmeldeFehler: Error, Equatable {
     case gebremst
     case keinNetz
     case keineServeradresse
+    /// Anmeldung über die Plattform: Rückkehradresse ohne Code oder Einmalcode abgelehnt.
+    case plattformAnmeldungFehlgeschlagen
+    /// Rückkehr mit `?error=platform_unavailable`: Plattform nicht erreichbar oder Serverfehler.
+    case plattformNichtErreichbar
+    /// Rückkehr mit `?error=denied`: Plattform hat abgelehnt oder die Person hat dort abgebrochen.
+    case plattformAbgelehnt
+    /// Rückkehr mit `?error=throttled`: Drosselung oder Speicher voll.
+    case plattformGedrosselt
     case unerwartet(status: Int)
+}
+
+/// Ausgang der Anmeldung über die Plattform: Abbruch durch die Person ist kein Fehler.
+enum Plattformanmeldung: Equatable, Sendable {
+    case angemeldet
+    case abgebrochen
 }
 
 /// Hält die Sitzung: den Zugangsschlüssel im `TokenStore` und den Zustand. Es gibt keinen
@@ -103,6 +117,67 @@ actor AuthSession {
         case .gebremst: throw AnmeldeFehler.gebremst
         default: throw AnmeldeFehler.unerwartet(status: status)
         }
+    }
+
+    // MARK: - Anmelden über die Plattform
+
+    /// URL-Schema der App (`CFBundleURLTypes` in der Info.plist) und Rückkehrziel des Dienstes.
+    static let rueckkehrSchema = "me.krinke.lector"
+    static let rueckkehrZiel = "anmeldung"
+
+    /// Modus `oidc` (design.md D4): Das Anmeldefenster öffnet `/api/v1/login/start` mit dem
+    /// PKCE-Challenge, kehrt mit einem Einmalcode zurück, der mit dem Verifier gegen den Zugangsschlüssel
+    /// getauscht wird. Plattform-Schlüssel sieht die App nie.
+    func anmeldenUeberPlattform(web: any WebAnmeldung, paar: PKCEPaar = .zufaellig()) async throws -> Plattformanmeldung {
+        guard let basis = konfiguration.adresse else { throw AnmeldeFehler.keineServeradresse }
+        let start = try Anfrage.bauen(
+            basis: basis, methode: "GET", pfad: "/api/v1/login/start",
+            query: [URLQueryItem(name: "challenge", value: paar.challenge)])
+        guard let startURL = start.url else { throw APIFehler.ungueltigeAntwort }
+
+        let rueckkehr: URL
+        do {
+            rueckkehr = try await web.anmelden(startURL: startURL, callbackScheme: Self.rueckkehrSchema)
+        } catch WebAnmeldungFehler.abgebrochen {
+            return .abgebrochen
+        }
+        guard rueckkehr.scheme == Self.rueckkehrSchema, rueckkehr.host() == Self.rueckkehrZiel else {
+            throw AnmeldeFehler.plattformAnmeldungFehlgeschlagen
+        }
+        let parameter = URLComponents(url: rueckkehr, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        // Fehler-Rückkehr des Dienstes: `?error=<grund>`; unbekannte Gründe gelten wie `failed`.
+        if let grund = parameter.first(where: { $0.name == "error" })?.value {
+            switch grund {
+            case "platform_unavailable": throw AnmeldeFehler.plattformNichtErreichbar
+            case "denied": throw AnmeldeFehler.plattformAbgelehnt
+            case "throttled": throw AnmeldeFehler.plattformGedrosselt
+            default: throw AnmeldeFehler.plattformAnmeldungFehlgeschlagen
+            }
+        }
+        guard let code = parameter.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
+            throw AnmeldeFehler.plattformAnmeldungFehlgeschlagen
+        }
+
+        let request = try Anfrage.bauen(
+            basis: basis, methode: "POST", pfad: "/api/v1/login/exchange",
+            rumpf: LoginAustauschAnfrage(code: code, verifier: paar.verifier), zeitlimit: 20)
+        let daten: Data, antwort: HTTPURLResponse
+        do {
+            (daten, antwort) = try await Anfrage.uebertragen(request, ueber: transport)
+        } catch APIFehler.keinNetz {
+            throw AnmeldeFehler.keinNetz
+        }
+        if antwort.statusCode == 200 {
+            guard let login = try? JSONKodierung.decoder().decode(LoginAntwort.self, from: daten) else {
+                throw APIFehler.ungueltigeAntwort
+            }
+            try tokenStore.speichern(login.token)
+            zustand = .angemeldet
+            return .angemeldet
+        }
+        // 401: Code unbekannt, abgelaufen, schon eingelöst oder Verifier falsch; 404: falscher Modus.
+        if antwort.statusCode == 401 { throw AnmeldeFehler.plattformAnmeldungFehlgeschlagen }
+        throw AnmeldeFehler.unerwartet(status: antwort.statusCode)
     }
 
     // MARK: - Ende der Sitzung

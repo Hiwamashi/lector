@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Abgemeldet — Lector{% endblock %}
+
+{# Mit Plattform-Ziel Meta-Refresh statt 303 (design.md D8): Die CSP-Regel form-action 'self'
+   greift in Chromium auch für Weiterleitungen nach dem Abmelde-Formular. CSP-konform (kein
+   Skript). #}
+{% block head_extra %}{% if target %}<meta http-equiv="refresh" content="0;url={{ target }}" />{% endif %}{% endblock %}
+
+{% block topnav %}{% endblock %}
+{% block appjs %}{% endblock %}
+
+{% block content %}
+<h1>Abgemeldet</h1>
+{% if target %}
+<p class="muted">Die Abmeldung bei Lector ist erfolgt. Die Weiterleitung zur Abmeldeseite der
+  Plattform folgt gleich.</p>
+<p><a class="link" href="{{ target }}">Weiter zur Abmeldeseite der Plattform</a></p>
+{% else %}
+<p class="muted">Die Abmeldung bei Lector ist erfolgt. Die Abmeldeseite der Plattform war nicht
+  erreichbar, eine Sitzung bei der KIT-Plattform kann deshalb noch bestehen.</p>
+<p><a class="link" href="/login">Erneut anmelden</a></p>
+{% endif %}
+{% endblock %}

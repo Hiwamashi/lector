@@ -4,7 +4,7 @@
 
 ## Zweck
 
-Beim ersten Start fragt die iOS-App nach der Serveradresse und prüft die Erreichbarkeit. Im Modus `AUTH_MODE=paperless` folgt eine Anmeldung gegen Paperless mit optional erforderlichem MFA-Code. Der erhaltene Zugangsschlüssel wird sicher in der Keychain abgelegt und für alle nachfolgenden API-Anfragen verwendet. Die Sitzung bleibt über die Lebensdauer des Geräts erhalten, bis die App abgemeldet wird oder der Schlüssel abläuft.
+Beim ersten Start fragt die iOS-App nach der Serveradresse und prüft die Erreichbarkeit. Im Modus `AUTH_MODE=oidc` folgt die Anmeldung über die KIT-Plattform in einem Anmeldefenster des Systems, im Modus `AUTH_MODE=paperless` eine Anmeldung gegen Paperless mit optional erforderlichem MFA-Code. Der erhaltene Zugangsschlüssel wird sicher in der Keychain abgelegt und für alle nachfolgenden API-Anfragen verwendet. Die Sitzung bleibt über die Lebensdauer des Geräts erhalten, bis die App abgemeldet wird oder der Schlüssel abläuft.
 
 ## Serveradresse und Normalisierung
 
@@ -37,15 +37,51 @@ Bevor die Adresse gespeichert wird, ruft die App `GET <adresse>/api/info` auf. D
 {
   "service": "lector",
   "api_version": 1,
-  "auth_mode": "none" oder "paperless"
+  "auth_mode": "none", "paperless" oder "oidc"
 }
 ```
 
 - **Feld `service`:** Muss exakt `"lector"` sein (sonst ist es nicht der richtige Dienst).
 - **Feld `api_version`:** Muss `1` sein. Bei Abweichung zeigt die App einen Hinweis wie „Diese App unterstützt die Schnittstellen-Version nicht" (keine Fehlerkaskaden).
-- **Feld `auth_mode`:** Bestimmt, ob Anmeldung erforderlich ist (`paperless`) oder die App sofort zur Historie geht (`none`).
+- **Feld `auth_mode`:** Bestimmt, ob Anmeldung erforderlich ist (`paperless` mit Formular, `oidc` über die Plattform) oder die App sofort zur Historie geht (`none`).
+- **Unbekannter `auth_mode`:** Nennt der Dienst einen Modus, den die App-Version nicht kennt, ist das kein Decodierfehler. `AuthModus` führt ihn als `.unbekannt(String)`, `ServerPruefung` wirft `unbekannterZugangsmodus`, und die Einrichtung meldet „Bitte aktualisiere die App“ statt „Kein Lector gefunden“. Die Adresse wird dann nicht gespeichert; beim Start-Check bleibt der bisherige Modus erhalten und `serverHinweis` trägt dieselbe Aufforderung.
 
 Fehlt die Antwort oder hat einen anderen Inhalt, meldet die App „Kein Lector gefunden unter dieser Adresse".
+
+## Anmeldung über die Plattform (Modus `oidc`)
+
+Die Anmeldeansicht zeigt im Modus `oidc` kein Formular, nur den Knopf „Mit KIT-Plattform anmelden“. Die App fragt weder Passwort noch Code ab und erhält nie einen Plattform-Schlüssel; Lector vermittelt die Anmeldung (Server: `feature-documentation/plattform-anmeldung.md`, `app-schnittstelle.md`).
+
+### Ablauf
+
+1. `AuthSession.anmeldenUeberPlattform` erzeugt ein PKCE-Paar (`PKCEPaar`: 32 Zufallsbytes → `verifier` mit 43 Zeichen, `challenge = base64url(SHA256(verifier))` ohne Padding, Methode S256).
+2. Das Anmeldefenster (`ASWebAuthenticationSession`) öffnet `<server>/api/v1/login/start?challenge=<challenge>` mit `callbackURLScheme = me.krinke.lector` und `prefersEphemeralWebBrowserSession = false`, damit eine bestehende Safari-Sitzung der Plattform wiederverwendet wird.
+3. Lector leitet zur Plattform, nach der Anmeldung zurück auf `me.krinke.lector://anmeldung?code=<einmalcode>`.
+4. Die App löst den Code ein: `POST /api/v1/login/exchange` mit `{"code": …, "verifier": …}` → `200 {"token", "username"}`. Den Schlüssel legt `TokenStore` im selben Keychain-Speicher ab wie im Modus `paperless`, die Teilen-Erweiterung liest ihn von dort.
+
+### Fehler und Abbruch
+
+Vertrag mit dem Dienst: Jeder Fehler einer App-Anmeldung (Beginn oder Rückkehr) endet mit `302` auf `me.krinke.lector://anmeldung?error=<grund>`, `grund` ∈ `platform_unavailable`, `denied`, `throttled`, `failed`. Nur eine ungültige `challenge` beim Start bleibt `400` (JSON, Programmierfehler der App). Der Erfolg bleibt `?code=…`.
+
+| Fall | Verhalten der App |
+|---|---|
+| Person schließt das Fenster (`ASWebAuthenticationSessionError.canceledLogin`) | `WebAnmeldungFehler.abgebrochen` → Ergebnis `.abgebrochen`, **keine** Meldung, zurück zur Anmeldung, es wird nichts gesendet |
+| Rückkehr `me.krinke.lector://anmeldung?error=platform_unavailable` (Plattform nicht erreichbar, Serverfehler) | `plattformNichtErreichbar`: „Die KIT-Plattform ist nicht erreichbar. Bitte später erneut versuchen.“ |
+| Rückkehr mit `?error=denied` (Plattform lehnt ab, Person bricht dort ab) | `plattformAbgelehnt`: „Die Anmeldung wurde von der KIT-Plattform abgelehnt oder abgebrochen.“ |
+| Rückkehr mit `?error=throttled` (Drosselung, Speicher voll) | `plattformGedrosselt`: „Zu viele Anmeldeversuche. Bitte später erneut versuchen.“ |
+| Rückkehr mit `?error=failed` oder einem unbekannten Grund (ungültiger `state`, Token-Prüfung, abgelaufen) | `plattformAnmeldungFehlgeschlagen` (Text wie unten); nichts wird eingelöst |
+| Rückkehr ohne `code` und ohne `error` oder an ein anderes Ziel als `anmeldung` | `plattformAnmeldungFehlgeschlagen`, nichts wird eingelöst |
+| Einlösen mit `401 invalid_credentials` (Code unbekannt, abgelaufen, schon verwendet, Verifier falsch) | `plattformAnmeldungFehlgeschlagen`: „Die Anmeldung über die KIT-Plattform ist fehlgeschlagen. Bitte versuche es erneut.“ |
+| Einlösen mit `404` (Dienst steht nicht im Modus `oidc`) | `unerwartet(status: 404)` |
+| Kein Netz beim Einlösen | `keinNetz` |
+
+### Testbarkeit
+
+Das Anmeldefenster steckt hinter dem Protokoll `WebAnmeldung` (`ios/Shared/Network/WebAnmeldung.swift`). `SystemWebAnmeldung` (App-Target) ist die echte Umsetzung mit `presentationContextProvider` (Fenster der aktiven Szene). Unit-Tests nutzen Attrappen neben `TransportAttrappe`; die UI-Tests nutzen im Debug `UITestWebAnmeldung` (kehrt mit dem Code `attrappen-code` zurück, mit `-UITEST_WEB_ABBRUCH` als Abbruch) und den Attrappen-Transport, der `/api/v1/login/exchange` beantwortet. Startargument: `-UITEST_AUTH_MODUS oidc`.
+
+### URL-Schema
+
+`me.krinke.lector` steht als `CFBundleURLTypes` in `ios/Lector/Config/Info.plist`, nur im App-Target (nicht in der Info.plist der Share Extension). `ios/project.yml` trägt dazu nur einen Kommentar: Ein `info:`-Block würde die handgepflegte Info.plist von XcodeGen überschreiben lassen. `ASWebAuthenticationSession` fängt das Schema selbst ab; die Eintragung hält es zusätzlich für den Rückkehr-Link bereit.
 
 ## Anmeldung (Modus `paperless`)
 
@@ -181,8 +217,10 @@ Sollte die Versionsabfrage fehlschlagen (Netzwerkfehler, Timeout), wird das offl
 | `ios/Shared/Network/ServerAdresse.swift` | Normalisierung, ATS-Prüfung (lokal/öffentlich), IPv4/IPv6-Erkennung, `/api/info`-Prüfung |
 | `ios/Shared/Network/TokenStore.swift` | Keychain-Verwaltung (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), Zugriffsgruppe `$(AppIdentifierPrefix)me.krinke.lector.shared` |
 | `ios/Lector/UI/EinrichtungsAnsicht.swift` | Eingabeformular für Adresse, Validierung, Error-Handling |
-| `ios/Lector/UI/AnmeldungAnsicht.swift` | Formular (Nutzername, Passwort, MFA-Code), Vier-Fehler-Unterscheidung, Feld-Erhaltung bei MFA |
+| `ios/Lector/UI/AnmeldeAnsicht.swift` | Modus `paperless`: Formular (Nutzername, Passwort, MFA-Code), Vier-Fehler-Unterscheidung, Feld-Erhaltung bei MFA. Modus `oidc`: Knopf „Mit KIT-Plattform anmelden“ |
+| `ios/Shared/Network/WebAnmeldung.swift` | Protokoll `WebAnmeldung` (Anmeldefenster), `WebAnmeldungFehler`, `PKCEPaar` |
+| `ios/Lector/UI/SystemWebAnmeldung.swift` | `ASWebAuthenticationSession` samt `presentationContextProvider` (nur App-Target) |
 | `ios/Lector/UI/SitzungsModell.swift` | Zustandsverwaltung, Triggers für Ansicht-Wechsel, Start-Prüfung von `api_version` |
-| `app/api.py` | Routen `GET /api/info`, `POST /api/v1/login`, `POST /api/v1/logout` |
+| `app/api.py` | Routen `GET /api/info`, `POST /api/v1/login`, `GET /api/v1/login/start`, `POST /api/v1/login/exchange`, `POST /api/v1/logout` |
 | `app/auth.py` | `sign_app_token()`, `load_app_session()`, Bearer-Token-Weiche |
 | `app/main.py` | Funktion `authenticate()` (gemeinsamer Kern mit HTML-Anmeldung) |

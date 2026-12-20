@@ -8,9 +8,9 @@ final class AnmeldungUITests: XCTestCase {
     }
 
     @MainActor
-    private func starten(_ zusatz: [String] = [], adresseGesetzt: Bool = true) -> XCUIApplication {
+    private func starten(_ zusatz: [String] = [], adresseGesetzt: Bool = true, modus: String = "paperless") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-UITEST_ATTRAPPE", "-UITEST_AUTH_MODUS", "paperless"]
+        app.launchArguments = ["-UITEST_ATTRAPPE", "-UITEST_AUTH_MODUS", modus]
             + (adresseGesetzt ? ["-UITEST_ADRESSE_GESETZT"] : []) + zusatz
         app.launch()
         return app
@@ -33,6 +33,29 @@ final class AnmeldungUITests: XCTestCase {
     }
 
     // MARK: Anmeldung
+
+    @MainActor
+    func testAnmeldungUeberPlattform() {
+        let app = starten(modus: "oidc")
+        XCTAssertFalse(app.textFields["anmeldung.nutzername"].exists, "Im Modus oidc gibt es kein Formular")
+        let knopf = app.buttons["anmeldung.plattform"]
+        XCTAssertTrue(knopf.waitForExistence(timeout: 10), "Plattform-Knopf fehlt")
+        XCTAssertEqual(knopf.label, "Mit KIT-Plattform anmelden")
+        knopf.tap()
+        XCTAssertTrue(app.buttons["historie.zaehler.done"].waitForExistence(timeout: 10), "Historie nach Plattform-Anmeldung fehlt")
+    }
+
+    @MainActor
+    func testPlattformAnmeldungAbgebrochenZeigtKeinenFehler() {
+        let app = starten(["-UITEST_WEB_ABBRUCH"], modus: "oidc")
+        let knopf = app.buttons["anmeldung.plattform"]
+        XCTAssertTrue(knopf.waitForExistence(timeout: 10), "Plattform-Knopf fehlt")
+        knopf.tap()
+        XCTAssertTrue(knopf.waitForExistence(timeout: 10))
+        XCTAssertTrue(knopf.isEnabled, "Knopf wieder bedienbar")
+        XCTAssertFalse(app.otherElements["anmeldung.fehler"].exists, "Abbruch meldet keinen Fehler")
+        XCTAssertFalse(app.buttons["historie.zaehler.done"].exists)
+    }
 
     @MainActor
     func testAnmeldungErfolg() {

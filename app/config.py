@@ -8,6 +8,7 @@ import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -164,13 +165,28 @@ class Settings(BaseSettings):
     recipient_batch_max: int = Field(default=1000, alias="RECIPIENT_BATCH_MAX")
 
     # ---- Zugang zur Oberfläche ----
-    # none = offen (LAN-Betrieb wie bisher), paperless = Anmeldung mit Paperless-Konto.
-    auth_mode: Literal["none", "paperless"] = Field(default="none", alias="AUTH_MODE")
+    # none = offen (LAN-Betrieb wie bisher), oidc = Anmeldung über die Plattform (OpenID
+    # Connect), paperless = Anmeldung mit Paperless-Konto (nur noch für den Übergang).
+    auth_mode: Literal["none", "oidc", "paperless"] = Field(default="none", alias="AUTH_MODE")
+    # Plattform-Anmeldung (nur bei AUTH_MODE=oidc, Pflicht dort). Das Client-Geheimnis
+    # kommt aus dem Keeper (`platform/lector-oidc`) und steht nie im Repo.
+    oidc_issuer: str = Field(default="", alias="OIDC_ISSUER")
+    oidc_client_id: str = Field(default="", alias="OIDC_CLIENT_ID")
+    oidc_client_secret: str = Field(default="", alias="OIDC_CLIENT_SECRET")
+    # Feste öffentliche Adresse des Dienstes (https, ohne Pfad); daraus entsteht die
+    # Redirect-URI `<Adresse>/login/callback`.
+    lector_public_url: str = Field(default="", alias="LECTOR_PUBLIC_URL")
     # Signierschlüssel der Sitzungs-Cookies. Leer = Datei `session.key` neben der DB
     # (siehe load_session_secret()).
     lector_secret_key: str = Field(default="", alias="LECTOR_SECRET_KEY")
     # true = Cookie nur über HTTPS senden (Betrieb hinter TLS-terminierendem Proxy).
     session_cookie_secure: bool = Field(default=False, alias="SESSION_COOKIE_SECURE")
+
+    @property
+    def oidc_redirect_uri(self) -> str:
+        """Redirect-URI der Plattform-Anmeldung, gebildet aus `LECTOR_PUBLIC_URL` (nicht aus
+        dem Host der Anfrage, design.md D5)."""
+        return f"{self.lector_public_url.strip().rstrip('/')}/login/callback"
 
     @property
     def partial_suffix_list(self) -> list[str]:
@@ -494,25 +510,56 @@ def validate_settings(
                 f"(Pflicht bei {_env_name('auth_mode')}=paperless)"
             )
 
+    if "auth_mode" not in unreliable and settings.auth_mode == "oidc":
+        modus = f"{_env_name('auth_mode')}=oidc"
+        for field_name in (
+            "oidc_issuer",
+            "oidc_client_id",
+            "oidc_client_secret",
+            "lector_public_url",
+        ):
+            if not getattr(settings, field_name).strip():
+                problems.append(f"{_env_name(field_name)} ist leer (Pflicht bei {modus})")
+        # Aussteller und öffentliche Adresse müssen verschlüsselt erreichbar sein (D11).
+        for field_name in ("oidc_issuer", "lector_public_url"):
+            value = getattr(settings, field_name).strip()
+            if value:
+                parts = urlsplit(value)
+                if parts.scheme != "https" or not parts.netloc:
+                    problems.append(
+                        f"{_env_name(field_name)} muss mit https:// beginnen (Pflicht bei "
+                        f"{modus}), ist {value!r}"
+                    )
+        # Die Redirect-URI hängt `/login/callback` an die Adresse an: Pfad, Query oder
+        # Fragment würden sie verfälschen (D5). Ein einzelner Schrägstrich ist erlaubt.
+        public = urlsplit(settings.lector_public_url.strip())
+        if public.path not in ("", "/") or public.query or public.fragment:
+            problems.append(
+                f"{_env_name('lector_public_url')} darf keinen Pfad, keine Query und kein "
+                f"Fragment enthalten (nur Schema und Host, Pflicht bei {modus}), ist "
+                f"{settings.lector_public_url.strip()!r}"
+            )
+
     return problems
 
 
 def warn_auth_proxy_config(settings: Settings) -> None:
-    """Loggt Warnungen (keine Beanstandung, kein Abbruch), wenn die Anmeldung über Paperless
-    aktiv ist, aber `FORWARDED_ALLOW_IPS` fehlt, leer ist oder `*` enthält. uvicorn liest die
-    Variable selbst; ohne vertrauenswürdige Proxy-Adresse sieht Lector hinter einem Proxy
-    immer nur dessen IP — die Anmeldedrosselung träfe dann alle gemeinsam, und Secure-Cookie
-    sowie Herkunftsprüfung scheiterten am Schema (design.md D6/D9). Mit `*` vertraut uvicorn
-    jedem Absender; dann muss der Proxy `X-Forwarded-For` ersetzen statt anhängen, sonst
-    kann ein Client seine IP fälschen und die Drosselung umgehen."""
-    if settings.auth_mode != "paperless":
+    """Loggt Warnungen (keine Beanstandung, kein Abbruch), wenn eine Anmeldung (`oidc` oder
+    `paperless`) aktiv ist, aber `FORWARDED_ALLOW_IPS` fehlt, leer ist oder `*` enthält.
+    uvicorn liest die Variable selbst; ohne vertrauenswürdige Proxy-Adresse sieht Lector
+    hinter einem Proxy immer nur dessen IP — die Anmeldedrosselung träfe dann alle gemeinsam,
+    und Secure-Cookie sowie Herkunftsprüfung scheiterten am Schema (design.md D6/D9). Mit `*`
+    vertraut uvicorn jedem Absender; dann muss der Proxy `X-Forwarded-For` ersetzen statt
+    anhängen, sonst kann ein Client seine IP fälschen und die Drosselung umgehen."""
+    if settings.auth_mode == "none":
         return
     value = os.environ.get("FORWARDED_ALLOW_IPS")
     if value is None or not value.strip():
         log.warning(
-            "AUTH_MODE=paperless, aber FORWARDED_ALLOW_IPS ist nicht gesetzt oder leer. "
+            "AUTH_MODE=%s, aber FORWARDED_ALLOW_IPS ist nicht gesetzt oder leer. "
             "Steht Lector hinter einem Reverse-Proxy, sehen alle Anfragen gleich aus "
-            "(Drosselung, Secure-Cookie und Herkunftsprüfung arbeiten dann falsch)."
+            "(Drosselung, Secure-Cookie und Herkunftsprüfung arbeiten dann falsch).",
+            settings.auth_mode,
         )
         return
     if "*" in (part.strip() for part in value.split(",")):
@@ -526,12 +573,12 @@ def warn_auth_proxy_config(settings: Settings) -> None:
 def load_session_secret(settings: Settings) -> str | None:
     """Liefert das Signiergeheimnis für Sitzungs-Cookies (design.md D2).
 
-    - `AUTH_MODE != paperless`: `None`, und es wird nichts angelegt.
+    - `AUTH_MODE=none`: `None`, und es wird nichts angelegt.
     - `LECTOR_SECRET_KEY` gesetzt: dieser Wert.
     - Sonst `<DB-Verzeichnis>/session.key`: lesen, oder mit `secrets.token_urlsafe(48)`
       neu erzeugen (Rechte 0600, exklusiv angelegt). Die Datei liegt im Volume und
       überlebt Neustarts; ein geänderter Wert macht alle Sitzungen ungültig."""
-    if settings.auth_mode != "paperless":
+    if settings.auth_mode == "none":
         return None
     if settings.lector_secret_key:
         return settings.lector_secret_key
