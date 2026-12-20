@@ -18,7 +18,7 @@
 ## 4. Abschluss
 
 - [x] 4.1 Gesamtprüfung: `uv run pytest -q` und `uv run ruff check app tests` grün; `prd/PROGRESS.md` um den Rückfluss aus dem JAC-Fork ergänzt; `graphify update .`.
-- [ ] 4.2 Rollout: Merge, Image-Build, Komodo. Prüfen: Uhrzeit eines neuen Verlaufseintrags entspricht der Ortszeit (Europe/Berlin); `/healthz` 200; Ergebnis in `prd/PROGRESS.md`.
+- [x] 4.2 Rollout: Merge, Image-Build, Komodo. Prüfen: Uhrzeit eines neuen Verlaufseintrags entspricht der Ortszeit (Europe/Berlin); `/healthz` 200; Ergebnis in `prd/PROGRESS.md`. — *Erledigt 2026-12-21: Image aus Merge `f043115` über Komodo ausgerollt, `/healthz` 200. Die Uhrzeit eines bestehenden Vorgangs ist unverändert (18.12.2026 11:08), die Anzeige war also schon vorher in Ortszeit; `tzdata` sichert das jetzt unabhängig vom Image ab.*
 
 ## Workflow follow-up
 

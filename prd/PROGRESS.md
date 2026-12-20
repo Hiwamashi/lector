@@ -1165,7 +1165,7 @@ grün, Release-Build ok. Review ohne wichtige Befunde. PR #35 gemerged, Image `9
 Build 0.1.0 (4) am 2026-12-20 zu TestFlight hochgeladen und von Sascha auf dem iPhone bestätigt.
 Change archiviert als `2026-12-20-paperless-anmeldung-entfernen`.
 
-## Rückfluss aus dem JAC-Fork (Change `fork-rueckfluss`) — umgesetzt, Rollout offen
+## Rückfluss aus dem JAC-Fork (Change `fork-rueckfluss`) — im Einsatz
 
 Drei kleine Fehlerbehebungen aus dem JAC-Fork (Herkunft in den Docstrings vermerkt):
 Dateiname aus `Content-Disposition` (`filename*` vor `filename`, Ersatzname `<id>.bin`; betrifft den
@@ -1177,3 +1177,7 @@ wiederholbar) und Ortszeit über `app/zeit.py` mit `tzdata` als Laufzeitabhängi
 **Stand:** pytest 1178 grün, `ruff` sauber. Offen: Rollout (Merge, Image-Build, Komodo) und die
 Prüfung, ob eine Uhrzeit im Verlauf der Ortszeit entspricht; Uhrzeiten können nach dem Rollout um
 ein bis zwei Stunden springen, falls sie bisher in UTC standen.
+
+**Rollout (2026-12-21):** Image aus Merge `f043115` (PR #37) läuft auf dem NAS, `/healthz` 200. Die
+Uhrzeiten waren schon vorher in Ortszeit (unverändert nach dem Rollout); `tzdata` sichert das jetzt
+unabhängig vom Basis-Image ab.
