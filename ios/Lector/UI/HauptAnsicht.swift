@@ -79,6 +79,7 @@ struct HauptAnsicht: View {
                     NavigationStack {
                         ArchivAnsicht(client: client, bereiche: bereiche, live: live)
                             .toolbar { einstellungenKnopf }
+                            .zielNavigation(client: client, bereiche: bereiche, live: live, dokument: false)
                     }
                 }
             }
@@ -87,6 +88,7 @@ struct HauptAnsicht: View {
                     NavigationStack {
                         RechnungsListenAnsicht(client: client, bereiche: bereiche, live: live)
                             .toolbar { einstellungenKnopf }
+                            .zielNavigation(client: client, bereiche: bereiche, live: live, rechnung: false)
                     }
                 }
             }
@@ -95,6 +97,7 @@ struct HauptAnsicht: View {
                     NavigationStack {
                         EmpfaengerAnsicht(client: client, bereiche: bereiche, live: live)
                             .toolbar { einstellungenKnopf }
+                            .zielNavigation(client: client, bereiche: bereiche, live: live)
                     }
                 }
             }
@@ -138,6 +141,7 @@ struct HauptAnsicht: View {
                 HistorieAnsicht(modell: historie, client: client)
             }
             .navigationTitle("Lector")
+            .zielNavigation(client: client, bereiche: bereiche, live: live)
             .toolbar {
                 einstellungenKnopf
                 ToolbarItem(placement: .topBarLeading) {
