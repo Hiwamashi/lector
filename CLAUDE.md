@@ -18,13 +18,13 @@ bewusste Abweichungen vom PRD sind in `PROGRESS.md` begründet (u. a. UI-Stack, 
 Drehung der Seiten).
 
 **Prämisse (2026-12-20):** Im Alltag nutzt man nur noch Lector; Paperless ist das Backend. Der Bereich Archiv
-(lesende Suche über alle Paperless-Dokumente, Change `dokument-archiv`) ist im Einsatz. Das Bearbeiten von Metadaten ist mit `metadaten-pflege` umgesetzt (Rollout ausstehend); die Grenze steht in `PRODUCT.md`.
+(lesende Suche über alle Paperless-Dokumente, Change `dokument-archiv`) ist im Einsatz. Das Bearbeiten von Metadaten ist mit `metadaten-pflege` im Einsatz; die Grenze steht in `PRODUCT.md`. Die JSON-Schnittstelle für die App deckt seit `app-schnittstelle-alltag` Archiv, Pflege, Rechnungen, SevDesk-Export, Belegabgleich und Empfänger ab.
 
 ## Was ist Lector?
 
 Lector ist ein lokaler Backend-Service (zusätzlicher Docker-Container im bestehenden Paperless-ngx-Compose-Stack). Er überwacht einen Eingangsordner, veredelt eingehende Dokumente (Bilder, PDF, TIFF) per Cloud-OCR (Google Document AI) zu durchsuchbaren „Sandwich"-PDFs und legt sie für den automatischen Import in Paperless-ngx ab. E-Rechnungen (XRechnung, ZUGFeRD/Factur-X) werden deterministisch erkannt und **unverändert** durchgereicht.
 
-**Kernprinzip:** Lector schiebt sich als Veredelungsschritt **vor** Paperless, ersetzt es nicht. Lector ist die einzige Oberfläche im Alltag, Paperless das Backend. Der Veredelungskern kümmert sich um Texterkennung und Bildaufbereitung; Rechnungs- und Empfängerabläufe, die lesende Dokumentansicht und das lesende Archiv sind Zusätze darüber (Grenze siehe `PRODUCT.md`). Automatische Klassifizierung per Regel, Regeln und Berechtigungen bleiben bei Paperless; Tags, Korrespondenten, Dokumenttypen, Archivnummer und Notizen pflegt Lector seit `metadaten-pflege` selbst (Rollout ausstehend).
+**Kernprinzip:** Lector schiebt sich als Veredelungsschritt **vor** Paperless, ersetzt es nicht. Lector ist die einzige Oberfläche im Alltag, Paperless das Backend. Der Veredelungskern kümmert sich um Texterkennung und Bildaufbereitung; Rechnungs- und Empfängerabläufe, die lesende Dokumentansicht und das lesende Archiv sind Zusätze darüber (Grenze siehe `PRODUCT.md`). Automatische Klassifizierung per Regel, Regeln und Berechtigungen bleiben bei Paperless; Tags, Korrespondenten, Dokumenttypen, Archivnummer und Notizen pflegt Lector seit `metadaten-pflege` selbst.
 
 ## Tech-Stack
 

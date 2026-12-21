@@ -27,4 +27,4 @@
 
 - [x] 4.1 `feature-documentation/app-schnittstelle.md` um alle neuen Endpunkte mit Beispielen und Fehlercodes, Ereignis `pl:<id>`; `prd/PROGRESS.md`
 - [x] 4.2 Ganze Suite und ruff; Review des Diffs
-- [ ] 4.3 Rollout per Komodo; Stichprobe im Container: Funktionsauskunft, Archivsuche, Dokumentansicht, Rechnungsdetail und SevDesk-Stand mit einer frischen Sitzung (kein Export aus der Stichprobe), ohne Token auszugeben
+- [x] 4.3 Rollout per Komodo; Stichprobe im Container: Funktionsauskunft, Archivsuche, Dokumentansicht, Rechnungsdetail und SevDesk-Stand mit einer frischen Sitzung (kein Export aus der Stichprobe), ohne Token auszugeben — 2026-12-21: Image aus Merge `9363b08` (PR #44) läuft. Stichprobe über eine angemeldete Browser-Sitzung (kein Token ausgegeben): Bereiche alle aktiv; Archivsuche „Versicherung“ bis 31.12.2023 = 180 wie im Web; Stammdaten 280/5/81; Dokumentansicht mit `modified`, `metadata`, `invoice_id`; Datei als `application/pdf`; Rechnungen „offen“ 200 (Grenze erreicht, `truncated`); Rechnungsdetail mit EPC-Text und SevDesk-Angaben; SevDesk-Stand; Empfängerliste. Kein Export ausgelöst
