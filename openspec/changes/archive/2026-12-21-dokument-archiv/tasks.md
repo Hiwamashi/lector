@@ -16,7 +16,7 @@
 
 - [x] 3.1 `PRODUCT.md` (Positioning, Principles) und `CLAUDE.md` (Kernprinzip, Projektstatus): Lector ist die einzige Oberfläche im Alltag, Paperless ist Backend; Hinweis, dass das Bearbeiten mit `metadaten-pflege` folgt. Prüfen: `rg -n "Details und Pflege" PRODUCT.md CLAUDE.md` findet die alte Formulierung nicht mehr als Ziel.
 - [x] 3.2 Gesamtprüfung: `uv run pytest -q`, `uv run ruff check app tests`; `prd/PROGRESS.md` ergänzt; `graphify update .`.
-- [ ] 3.3 Rollout: Merge, Image-Build, Komodo; im Browser Archiv öffnen, nach einem Dokument suchen, das nie durch Lector lief, Seitenleiste öffnen. Ergebnis in `prd/PROGRESS.md`.
+- [x] 3.3 Rollout: Merge, Image-Build, Komodo; im Browser Archiv öffnen, nach einem Dokument suchen, das nie durch Lector lief, Seitenleiste öffnen. Ergebnis in `prd/PROGRESS.md`. — *Erledigt 2026-12-21: Image aus Merge `3a6b985` ausgerollt. Archiv zeigt 1653 Dokumente; Suche „Versicherung“ bis 31.12.2023 ergibt 180 Treffer; Seitenleiste mit Vorschau öffnet über `doc`; Hell- und Dunkelmodus in Ordnung. Auf Handybreite ragt die Korrespondenten-Auswahl über den Rand, und die Tabelle scrollt seitlich; Titelspalte bei breitem Fenster sehr schmal.*
 
 ## Workflow follow-up
 

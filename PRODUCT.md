@@ -45,7 +45,7 @@ wechseln muss. Die Grenze:
   und Dokumenttypen bleiben vorerst in Paperless; ihre Pflege ist mit `metadaten-pflege` (geplant) vorgesehen.
   Klassifizierung im Sinn von Dokumenttyp, Tags und Korrespondent macht Lector nicht.
 
-Geplant (Change `dokument-archiv`, in Arbeit): ein Archiv, das alle Paperless-Dokumente lesend durchsuchbar macht,
+Im Einsatz (Change `dokument-archiv`, archiviert): ein Archiv, das alle Paperless-Dokumente lesend durchsuchbar macht,
 nicht nur die von Lector verarbeiteten. Die Grenze oben ändert der Change `metadaten-pflege` (geplant): Lector soll
 dann Titel, Datum, Korrespondent, Dokumenttyp, Tags, Archivnummer und Notizen bearbeiten, neue Stammdaten beim
 Bearbeiten anlegen, Dokumente in den Papierkorb verschieben und Korrespondenten mit KI-Unterstützung zusammenführen.
