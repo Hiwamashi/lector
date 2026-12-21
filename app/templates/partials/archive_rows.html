@@ -15,7 +15,7 @@
   <td class="filename"><a href="/paperless/{{ row.paperless_id }}">{{ row.title }}</a></td>
   <td class="col-secondary">{{ row.correspondent or "—" }}</td>
   <td class="col-secondary">{{ row.document_type or "—" }}</td>
-  <td class="col-secondary">
+  <td class="col-secondary col-tags">
     {% if row.tags %}<span class="tag-list">{% for t in row.tags %}<span class="tag">{{ t }}</span>{% endfor %}</span>{% else %}—{% endif %}
   </td>
   <td>

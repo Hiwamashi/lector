@@ -51,14 +51,14 @@
 <p class="muted">{{ count }} {{ "Dokument" if count == 1 else "Dokumente" }}</p>
 
 <div class="table-scroll">
-<table class="history" data-fragment="{{ fragment_url }}">
+<table class="history history--archive" data-fragment="{{ fragment_url }}">
   <thead>
     <tr>
       <th>Datum</th>
       <th>Titel</th>
       <th class="col-secondary">Korrespondent</th>
       <th class="col-secondary">Dokumenttyp</th>
-      <th class="col-secondary">Tags</th>
+      <th class="col-secondary col-tags">Tags</th>
       <th>Herkunft</th>
     </tr>
   </thead>
