@@ -57,6 +57,11 @@ final class RechnungsModell {
     private(set) var sevdeskStand: SevdeskStandDTO?
     private(set) var abrufLaeuft = false
     private(set) var abrufMeldung: Meldung?
+    /// Die Rechnung gibt es nicht mehr (404 `not_found` oder ihr Dokument wurde gelöscht). Die Ansicht
+    /// kehrt zurück bzw. zeigt `verschwundenText` ohne „Erneut versuchen“.
+    private(set) var verschwunden = false
+
+    static let verschwundenText = "Die Rechnung gibt es nicht mehr."
 
     private let client: APIClient
     private let bereiche: BereichsModell
@@ -100,13 +105,14 @@ final class RechnungsModell {
     /// Abonniert den Strom, lädt die Rechnung (und den SevDesk-Stand) und liest die Meldungen, bis die
     /// Aufgabe endet. Zuerst abonnieren, dann laden (`LiveZentrale`).
     func betreiben() async {
-        let meldungen = live.abonnieren([.rechnung, .wiederaufgebaut])
+        let meldungen = live.abonnieren([.rechnung, .wiederaufgebaut, .geloescht])
         await laden()
         await sevdeskStandLaden()
         for await meldung in meldungen {
             switch meldung {
             case .rechnung(let gemeldet) where gemeldet == id: await laden(still: true)
             case .wiederaufgebaut: await laden(still: true)
+            case .geloescht(let paperlessId) where paperlessId == rechnung?.paperlessId: verschwunden = true
             default: break
             }
         }
@@ -127,6 +133,10 @@ final class RechnungsModell {
         } catch {
             guard meine == generation, !Task.isCancelled else { return }
             await bereiche.pruefen(error)
+            if case APIFehler.server(_, .nichtGefunden, _, _) = error {
+                verschwunden = true
+                return
+            }
             if still && rechnung != nil { return }
             if let text = AlltagsFehler.text(fuer: error) {
                 ladezustand = .fehler(text)

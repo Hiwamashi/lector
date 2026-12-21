@@ -190,4 +190,13 @@ struct DokumentModellTests {
         betrachter.aufraeumen()
         #expect(!FileManager.default.fileExists(atPath: datei.path))
     }
+
+    @Test("Dokument löschen: die LiveZentrale verteilt lokal .geloescht mit der Paperless-Kennung")
+    func loeschenVerteilt() async {
+        let a = aufbau { request in request.httpMethod == "DELETE" ? .leer(204) : Self.ok() }
+        var meldungen = a.zentrale.abonnieren([.geloescht]).makeAsyncIterator()
+        await a.modell.laden()
+        await a.modell.loeschen()
+        #expect(await meldungen.next() == .geloescht(1234))
+    }
 }

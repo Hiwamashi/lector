@@ -163,4 +163,15 @@ struct RechnungsListenModellTests {
         #expect(await a.transport.anzahl(pfad: "/api/v1/invoices/99") == 0)
         aufgabe.cancel()
     }
+
+    @Test("Lokale Meldung .geloescht entfernt die Rechnung mit dieser paperless_id")
+    func geloeschtEntfernt() async {
+        let a = aufbau { _ in RechnungenHilfen.liste([3, 2, 1]) }
+        let aufgabe = Task { await a.modell.betreiben() }
+        #expect(await Hilfen.warten { a.modell.rechnungen.count == 3 && a.zentrale.abonnentenAnzahl == 1 })
+        a.zentrale.verteilen(.geloescht(5))
+        a.zentrale.verteilen(.geloescht(1002))
+        #expect(await Hilfen.warten { a.modell.rechnungen.map(\.id) == [3, 1] })
+        aufgabe.cancel()
+    }
 }

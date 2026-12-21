@@ -229,7 +229,7 @@ final class EmpfaengerModell {
     /// Lädt die Liste und verarbeitet danach die Meldungen `rec:` und den Wiederaufbau, bis die
     /// Aufgabe abgebrochen wird. Abonniert vor dem Laden, damit keine Meldung aus der Ladezeit fehlt.
     func betreiben() async {
-        let meldungen = live.abonnieren([.empfaenger, .wiederaufgebaut])
+        let meldungen = live.abonnieren([.empfaenger, .wiederaufgebaut, .geloescht])
         defer {
             drosselAufgabe?.cancel()
             drosselAufgabe = nil
@@ -246,10 +246,20 @@ final class EmpfaengerModell {
             case .wiederaufgebaut:
                 letzterLiveLauf = .now
                 await laden(umfang: .behalten, still: true)
+            case .geloescht(let paperlessId):
+                entfernen(paperlessId: paperlessId)
             case .dokument, .paperless, .rechnung:
                 break
             }
         }
+    }
+
+    /// Das Dokument wurde gelöscht (lokale Meldung): Zeile entfernen, Anzahl anpassen.
+    func entfernen(paperlessId: Int) {
+        guard let index = zeilen.firstIndex(where: { $0.paperlessId == paperlessId }) else { return }
+        zeilen.remove(at: index)
+        anzahl = max(0, anzahl - 1)
+        aufraeumen()
     }
 
     /// Höchstens ein Neuladen je `drossel`; eine Meldung im Fenster löst genau ein Neuladen am Ende aus.

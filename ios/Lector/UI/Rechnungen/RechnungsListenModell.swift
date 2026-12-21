@@ -4,7 +4,7 @@ import Observation
 /// Modell der Rechnungsliste (`ios-alltag` D3, 4.1): Suche, „offen“ (vorausgewählt), Sortierung und
 /// Blättern mit `offset` in Seiten zu 100, bis der Dienst `truncated: false` meldet. Live ersetzt eine
 /// `inv:`-Meldung die Zeile, ohne neu zu sortieren; eine als überwiesen markierte Rechnung verschwindet
-/// bei „offen“. Antworten veralteter Anfragen verwirft der Generationszähler (wie `HistorieModell`).
+/// bei „offen“; eine lokale `.geloescht`-Meldung (Dokument gelöscht) entfernt die Zeile. Antworten veralteter Anfragen verwirft der Generationszähler (wie `HistorieModell`).
 @MainActor
 @Observable
 final class RechnungsListenModell {
@@ -158,7 +158,7 @@ final class RechnungsListenModell {
     /// Abonniert den Strom, lädt den Stand und liest die Meldungen, bis die Aufgabe endet. Zuerst
     /// abonnieren, dann laden, damit keine Meldung aus der Ladezeit fehlt (`LiveZentrale`).
     func betreiben() async {
-        let meldungen = live.abonnieren([.rechnung, .wiederaufgebaut])
+        let meldungen = live.abonnieren([.rechnung, .wiederaufgebaut, .geloescht])
         if ladezustand == .bereit {
             await laden(umfang: .behalten, still: true)
         } else {
@@ -168,9 +168,17 @@ final class RechnungsListenModell {
             switch meldung {
             case .rechnung(let id): await nachladen(id)
             case .wiederaufgebaut: await laden(umfang: .behalten, still: true)
+            case .geloescht(let paperlessId): entfernen(paperlessId: paperlessId)
             case .dokument, .paperless, .empfaenger: break
             }
         }
+    }
+
+    /// Das Paperless-Dokument der Rechnung wurde gelöscht: Zeile entfernen. Unbekannte bleiben draußen.
+    func entfernen(paperlessId: Int) {
+        guard let index = rechnungen.firstIndex(where: { $0.paperlessId == paperlessId }) else { return }
+        rechnungen.remove(at: index)
+        naechsterOffset = max(0, naechsterOffset - 1)
     }
 
     /// Holt genau eine Rechnung neu und ersetzt ihre Zeile.

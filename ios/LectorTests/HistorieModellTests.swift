@@ -263,6 +263,9 @@ struct HistorieModellTests {
         a.modell.vordergrund()
         a.zentrale.starten()
         #expect(await Hilfen.warten { a.quelle.oeffnungen == 2 })
+        // Die Rückkehr lädt über das .wiederaufgebaut der Zentrale genau einmal, nicht zusätzlich in vordergrund().
+        #expect(await Hilfen.warten { await a.transport.anzahl(pfad: "/api/v1/documents") == 2 })
+        try? await Task.sleep(for: .milliseconds(200))
         #expect(await a.transport.anzahl(pfad: "/api/v1/documents") == 2)
         a.modell.hintergrund()
         a.zentrale.stoppen()

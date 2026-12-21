@@ -33,7 +33,7 @@ Die Bereiche selbst stehen in [archiv-und-pflege.md](archiv-und-pflege.md), [rec
 Regeln laut Code (`ios/Lector/UI/BereichsModell.swift`):
 
 - Unbekannte Schlüssel ignoriert die App, fehlende gelten als `false`.
-- Der Eingang erscheint immer. Die Tab-Leiste erscheint nur, wenn mindestens ein weiterer Bereich sichtbar ist (`HauptAnsicht`: `sichtbareBereiche.count > 1`). Ohne weitere Bereiche sieht die App aus wie vor `ios-alltag`.
+- Der Eingang erscheint immer. Die Tab-Leiste erscheint nur, wenn mindestens ein weiterer Bereich sichtbar ist (`HauptAnsicht`: `sichtbareBereiche.count > 1`). `HauptAnsicht` verwendet immer die `TabView`; mit nur dem Eingang blendet `.toolbarVisibility(.hidden, for: .tabBar)` die Leiste aus. So behält der Eingangs-`NavigationStack` seine Identität, und ein offener Vorgang springt nicht zurück, wenn `/features` erst später weitere Bereiche meldet. Ohne weitere Bereiche sieht die App aus wie vor `ios-alltag`.
 - Abfrage: nach der Anmeldung (`vordergrund()`) und bei jeder Rückkehr in den Vordergrund, wenn noch nie gefragt wurde, die letzte Abfrage scheiterte oder älter als zehn Minuten ist (`BereichsModell.gueltigkeit` = 600 s). Parallele Aufrufe teilen sich eine Anfrage (`neuLaden()`).
 - Scheitert eine Abfrage, bleibt ein früher geladener Stand sichtbar; `hinweis` nennt den Grund.
 - Ein `feature_disabled` aus irgendeiner Anfrage ruft `pruefen(_:)` auf: Die Auskunft wird sofort neu geholt, der Reiter des abgeschalteten Bereichs verschwindet.
@@ -53,12 +53,14 @@ Verlinkungen über Bereiche hinweg öffnen das Ziel im aktuellen Stapel, der Rei
 
 Die Zielansicht registriert ein Bereich nur einmal je Stapel. `ZielNavigation` (`.zielNavigation(client:bereiche:live:dokument:rechnung:)`) ergänzt die fehlenden Registrierungen. Aus `ios/Lector/UI/Gemeinsam/ZielNavigation.swift`:
 
-| Reiter | Dokument | Rechnung |
-|---|---|---|
-| Eingang | hier | hier |
-| Archiv | Archiv | hier |
-| Rechnungen | hier | Liste |
-| Empfänger | hier | hier |
+| Reiter | Dokument | Rechnung | Vorgang |
+|---|---|---|---|
+| Eingang | hier | hier | hier |
+| Archiv | Archiv | hier | hier |
+| Rechnungen | hier | Liste | hier |
+| Empfänger | hier | hier | hier |
+
+`VorgangsZiel` (Verweis „Vorgang im Eingang“) registriert nur `ZielNavigation`, in jedem Reiter einmal; `DokumentAnsicht` registriert es nicht mehr selbst.
 
 „Hier“ heißt: der Modifier registriert das Ziel selbst. „Archiv“ und „Liste“ heißt: die Ansicht des Reiters registriert es.
 
@@ -68,7 +70,9 @@ Die App hält genau **eine** SSE-Verbindung zu `/api/v1/events`, gehalten von `L
 
 - `starten()` beim Wechsel in den Vordergrund, `stoppen()` im Hintergrund. Abonnements bleiben dabei eingetragen.
 - `abonnieren(_ arten: Set<Art>?)` liefert einen eigenen `AsyncStream<StromMeldung>`. `nil` heißt alle Meldungen.
-- Die Arten: `dokument` (`doc:`), `paperless` (`pl:`), `rechnung` (`inv:`), `empfaenger` (`rec:`), `wiederaufgebaut`.
+- Die Arten: `dokument` (`doc:`), `paperless` (`pl:`), `rechnung` (`inv:`), `empfaenger` (`rec:`), `wiederaufgebaut`, `geloescht`.
+- Ab dem zweiten `starten()` (Rückkehr aus dem Hintergrund, neuer Strom nach einem 401) verteilt die Zentrale einmal `.wiederaufgebaut` an alle Abonnenten, weil im Hintergrund Meldungen verloren gegangen sein können. Der erste Start tut das nicht.
+- `geloescht(paperlessId)` kommt nie vom Dienst: `DokumentModell.loeschen()` verteilt sie lokal über `verteilen(_:)`, damit jede Ansicht ein Löschen kennt, auch wenn die Dokumentansicht ohne Rückruf geöffnet wurde (`ZielNavigation`).
 - `batch:`-Meldungen ignoriert die App.
 
 Regel für Abonnenten: zuerst `abonnieren`, dann laden, dann lesen. Wer erst nach dem Laden abonniert, verpasst Meldungen aus der Ladezeit. Nach `.wiederaufgebaut` (Verbindung war weg) muss ein Abonnent seinen Stand neu laden.
@@ -78,10 +82,11 @@ Verhalten je Modell, wie im Code gefunden:
 | Modell | Reaktion auf Meldungen |
 |---|---|
 | `DokumentModell` | `pl:` mit der eigenen Kennung lädt neu (Formular offen: nur Hinweis). `.wiederaufgebaut` lädt neu. |
-| `RechnungsModell` | `inv:` mit der eigenen Kennung lädt still neu. `.wiederaufgebaut` lädt still neu. |
-| `RechnungsListenModell` | `inv:` lädt genau diese Rechnung neu und ersetzt ihre Zeile. `.wiederaufgebaut` lädt die geladenen Zeilen neu. |
-| `EmpfaengerModell` | `rec:` lädt die geladenen Seiten still neu, höchstens alle zwei Sekunden (`drossel`). `.wiederaufgebaut` lädt neu. |
-| `HistorieModell` | Abonniert `doc:`-Meldungen (Vorgänge) und `.wiederaufgebaut`; das Verhalten ist wie vor `ios-alltag`. |
+| `RechnungsModell` | `inv:` mit der eigenen Kennung lädt still neu. `.wiederaufgebaut` lädt still neu. `geloescht` mit der Paperless-Kennung der Rechnung setzt `verschwunden`; ebenso ein 404 `not_found` beim Laden. |
+| `RechnungsListenModell` | `inv:` lädt genau diese Rechnung neu und ersetzt ihre Zeile. `.wiederaufgebaut` lädt die geladenen Zeilen neu. `geloescht` entfernt die Zeile mit dieser `paperless_id`. |
+| `EmpfaengerModell` | `rec:` lädt die geladenen Seiten still neu, höchstens alle zwei Sekunden (`drossel`). `.wiederaufgebaut` lädt neu. `geloescht` entfernt die Zeile. |
+| `ArchivModell` | Abonniert nur `geloescht` (`geloeschtBeobachten()`) und entfernt die Zeile; der Rückruf der Dokumentansicht im Archiv bleibt zusätzlich. |
+| `HistorieModell` | Abonniert `doc:`-Meldungen (Vorgänge) und `.wiederaufgebaut`. `vordergrund()` lädt nur, wenn noch nichts geladen ist; die Rückkehr aus dem Hintergrund lädt das `.wiederaufgebaut` der Zentrale (einmal, nicht doppelt). |
 
 
 ### EreignisStrom

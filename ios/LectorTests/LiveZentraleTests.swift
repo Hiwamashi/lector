@@ -109,4 +109,30 @@ struct LiveZentraleTests {
         #expect(await Hilfen.warten { quelle.oeffnungen == 2 })
         zentrale.stoppen()
     }
+
+    @Test("Ab dem zweiten Start verteilt starten() einmal .wiederaufgebaut; der erste Start tut es nicht")
+    func wiederaufbauNachHintergrund() async {
+        let (zentrale, quelle) = aufbau([StromVerbindung(), StromVerbindung(pakete: ["data: doc:2\n\n"])])
+        let alle = zentrale.abonnieren()
+        zentrale.starten()
+        #expect(await Hilfen.warten { quelle.oeffnungen == 1 })
+        zentrale.stoppen()
+        #expect(await Hilfen.warten { quelle.abgebaut == 1 })
+        zentrale.starten()
+        // Der erste Start hat nichts verteilt; der zweite meldet den Wiederaufbau vor den neuen Meldungen.
+        #expect(await lesen(alle, 2) == [.wiederaufgebaut, .dokument(2)])
+        zentrale.starten()  // läuft schon: kein weiteres .wiederaufgebaut
+        zentrale.stoppen()
+    }
+
+    @Test("Lokale Meldungen (.geloescht) laufen über verteilen() an die Abonnenten ihrer Sorte")
+    func geloeschtLokal() async {
+        let (zentrale, _) = aufbau([StromVerbindung()])
+        let geloescht = zentrale.abonnieren([.geloescht])
+        let rechnungen = zentrale.abonnieren([.rechnung])
+        zentrale.verteilen(.geloescht(7))
+        zentrale.verteilen(.rechnung(1))
+        #expect(await lesen(geloescht, 1) == [.geloescht(7)])
+        #expect(await lesen(rechnungen, 1) == [.rechnung(1)])
+    }
 }

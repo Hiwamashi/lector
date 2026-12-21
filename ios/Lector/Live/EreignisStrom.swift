@@ -54,6 +54,9 @@ enum StromMeldung: Equatable, Sendable {
     /// Die Verbindung wurde nach einem Abbruch neu aufgebaut: Die Liste muss vollständig neu
     /// geladen werden, weil in der Zwischenzeit Meldungen verloren gegangen sein können.
     case wiederaufgebaut
+    /// Nur lokal, nie vom Dienst: Die App hat das Paperless-Dokument mit dieser Kennung gelöscht
+    /// (`DokumentModell.loeschen()`). Listen und Details anderer Bereiche entfernen ihren Eintrag.
+    case geloescht(Int)
 }
 
 /// Setzt Bytes zu Zeilen zusammen (`\n`, `\r\n` und `\r` trennen) und ordnet sie ein. Arbeitet

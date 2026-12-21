@@ -10,14 +10,14 @@ import Foundation
 /// ```
 ///
 /// Ein Abonnement überlebt `stoppen()`/`starten()`: Der Abonnent bleibt eingetragen, bis seine
-/// Aufgabe endet. **Wichtig:** zuerst abonnieren, dann laden, dann lesen — wer erst nach dem
+/// Aufgabe endet. Ab dem zweiten `starten()` bekommen sie `.wiederaufgebaut` (siehe dort). **Wichtig:** zuerst abonnieren, dann laden, dann lesen — wer erst nach dem
 /// Laden abonniert, verpasst Meldungen aus der Ladezeit. Nach `.wiederaufgebaut` (Verbindung war
 /// weg) muss ein Abonnent seinen Stand neu laden, weil Meldungen verloren gegangen sein können.
 @MainActor
 final class LiveZentrale {
     /// Die Sorten von Meldungen, nach denen sich abonnieren lässt.
     enum Art: Hashable, Sendable {
-        case dokument, paperless, rechnung, empfaenger, wiederaufgebaut
+        case dokument, paperless, rechnung, empfaenger, wiederaufgebaut, geloescht
     }
 
     private struct Abonnent {
@@ -29,6 +29,8 @@ final class LiveZentrale {
     private let strom: EreignisStrom
     private var abonnenten: [UUID: Abonnent] = [:]
     private var aufgabe: Task<Void, Never>?
+    /// Lief die Verbindung schon einmal? Dann meldet jedes weitere `starten()` `.wiederaufgebaut`.
+    private var schonGestartet = false
 
     init(strom: EreignisStrom) {
         self.strom = strom
@@ -50,9 +52,14 @@ final class LiveZentrale {
         return strom
     }
 
-    /// Öffnet die Verbindung (App im Vordergrund). Ohne Wirkung, wenn sie schon läuft.
+    /// Öffnet die Verbindung (App im Vordergrund). Ohne Wirkung, wenn sie schon läuft. Ab dem zweiten
+    /// Start (Rückkehr aus dem Hintergrund, neu geöffneter Strom nach einem 401) verteilt sie einmal
+    /// `.wiederaufgebaut` an alle Abonnenten: Während der Pause sind Meldungen verloren gegangen,
+    /// jeder Abonnent lädt seinen Stand neu. Das `.wiederaufgebaut` kommt vor allen neuen Meldungen.
     func starten() {
         guard aufgabe == nil else { return }
+        if schonGestartet { verteilen(.wiederaufgebaut) }
+        schonGestartet = true
         let meldungen = strom.meldungen()
         aufgabe = Task { [weak self] in
             for await meldung in meldungen { self?.verteilen(meldung) }
@@ -67,7 +74,7 @@ final class LiveZentrale {
         aufgabe = nil
     }
 
-    /// Reicht eine Meldung an die passenden Abonnenten weiter.
+    /// Reicht eine Meldung an die passenden Abonnenten weiter. Auch für lokale Meldungen (`.geloescht`).
     func verteilen(_ meldung: StromMeldung) {
         for abonnent in abonnenten.values where abonnent.arten?.contains(meldung.art) ?? true {
             abonnent.fortsetzung.yield(meldung)
@@ -83,6 +90,7 @@ extension StromMeldung {
         case .rechnung: .rechnung
         case .empfaenger: .empfaenger
         case .wiederaufgebaut: .wiederaufgebaut
+        case .geloescht: .geloescht
         }
     }
 }

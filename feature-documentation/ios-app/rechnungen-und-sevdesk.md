@@ -35,7 +35,9 @@ Blättern:
 - Doppelte Rechnungen (durch neu hinzugekommene Einträge zwischen zwei Seiten) hängt die App nicht noch einmal an.
 - Nach einem Wiederaufbau der Live-Verbindung oder bei der Rückkehr lädt `laden(umfang: .behalten)` alle bisher geladenen Zeilen in einer Anfrage, höchstens 200.
 
-Live: `RechnungsListenModell.betreiben()` abonniert `.rechnung` und `.wiederaufgebaut`. Eine `inv:`-Meldung lädt genau diese Rechnung neu und ersetzt ihre Zeile an derselben Stelle (ohne neu zu sortieren). Bei „offen“ verschwindet eine als überwiesen markierte Rechnung.
+Live: `RechnungsListenModell.betreiben()` abonniert `.rechnung` und `.wiederaufgebaut`. Eine `inv:`-Meldung lädt genau diese Rechnung neu und ersetzt ihre Zeile an derselben Stelle (ohne neu zu sortieren). Bei „offen“ verschwindet eine als überwiesen markierte Rechnung. Eine lokale `.geloescht`-Meldung (Dokument wurde gelöscht) entfernt die Zeile mit dieser `paperless_id` (`entfernen(paperlessId:)`).
+
+Verschwundene Rechnung: Meldet der Dienst beim Laden des Details 404 `not_found`, oder wird das Paperless-Dokument der Rechnung über die Dokumentansicht gelöscht (lokale `.geloescht`-Meldung), setzt `RechnungsModell` `verschwunden`. `RechnungsDetailAnsicht` zeigt dann „Die Rechnung gibt es nicht mehr.“ ohne „Erneut versuchen“ und kehrt zurück (`dismiss`).
 
 ## Detail und GiroCode
 

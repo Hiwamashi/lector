@@ -114,7 +114,7 @@ Dies verhindert, dass die App den Server mit Reconnect-Anfragen bombardiert.
 ### Wiederaufbau und Nach-Laden
 
 Steht die Verbindung nach einem Abbruch wieder, meldet `EreignisStrom` dies als
-`.wiederaufgebaut` (beim ersten Öffnen nicht). `HistorieModell` lädt daraufhin die Liste mit
+`.wiederaufgebaut` (beim ersten Öffnen nicht). Auch die `LiveZentrale` verteilt es ab dem zweiten `starten()` (Rückkehr aus dem Hintergrund) einmal an alle Abonnenten. `HistorieModell` lädt daraufhin die Liste mit
 den aktuellen Filtern neu, und zwar im bisherigen Umfang (`laden(umfang: .behalten)`): so
 viele Vorgänge, wie schon angezeigt waren, mindestens eine Seite (50), höchstens 200. So
 schrumpft die Liste nach dem Wiederaufbau nicht auf die erste Seite, und Änderungen aus der

@@ -17,10 +17,12 @@ enum JSONWert: Codable, Equatable, Sendable {
         let behaelter = try decoder.singleValueContainer()
         if behaelter.decodeNil() {
             self = .null
+        } else if let wert = try? behaelter.decode(Double.self) {
+            // Zahlen zuerst: `0` und `1` dürfen nie als Bool gelesen werden (`page_count`, `asn`, IDs).
+            // Ein echtes `true`/`false` ist für Double ein Typfehler und fällt zu Bool durch.
+            self = .zahl(wert)
         } else if let wert = try? behaelter.decode(Bool.self) {
             self = .bool(wert)
-        } else if let wert = try? behaelter.decode(Double.self) {
-            self = .zahl(wert)
         } else if let wert = try? behaelter.decode(String.self) {
             self = .text(wert)
         } else if let wert = try? behaelter.decode([JSONWert].self) {

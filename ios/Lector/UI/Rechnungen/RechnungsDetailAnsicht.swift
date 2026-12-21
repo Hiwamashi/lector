@@ -10,6 +10,7 @@ struct RechnungsDetailAnsicht: View {
     let bereiche: BereichsModell
     @State private var modell: RechnungsModell
     @State private var formularOffen = false
+    @Environment(\.dismiss) private var dismiss
 
     init(
         id: Int, client: APIClient, bereiche: BereichsModell, live: LiveZentrale,
@@ -21,14 +22,22 @@ struct RechnungsDetailAnsicht: View {
     }
 
     var body: some View {
-        LadezustandInhalt(zustand: modell.ladezustand, erneut: { Task { await modell.laden() } }) {
-            if let rechnung = modell.rechnung {
-                inhalt(rechnung)
+        Group {
+            if modell.verschwunden {
+                ContentUnavailableView(RechnungsModell.verschwundenText, systemImage: "eurosign.circle")
+                    .accessibilityIdentifier("rechnung.verschwunden")
+            } else {
+                LadezustandInhalt(zustand: modell.ladezustand, erneut: { Task { await modell.laden() } }) {
+                    if let rechnung = modell.rechnung {
+                        inhalt(rechnung)
+                    }
+                }
             }
         }
         .navigationTitle("Rechnung")
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.betreiben() }
+        .onChange(of: modell.verschwunden) { _, neu in if neu { dismiss() } }
         .sheet(isPresented: $formularOffen) { ZahldatenFormular(modell: modell) }
         .accessibilityIdentifier("rechnung.detail")
     }

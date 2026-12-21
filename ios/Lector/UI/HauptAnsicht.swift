@@ -4,7 +4,7 @@ import SwiftUI
 /// Rahmen der angemeldeten App (`ios-alltag` D1): eine `TabView` mit Eingang (die bisherige Historie),
 /// Archiv, Rechnungen und Empfänger, je ein `NavigationStack`. Archiv, Rechnungen und Empfänger
 /// erscheinen nur, wenn der Dienst den Bereich anbietet (`BereichsModell`); ohne sie bleibt die
-/// Tab-Leiste verborgen und die App sieht aus wie zuvor. Die eine Live-Verbindung (`LiveZentrale`)
+/// Tab-Leiste verborgen (die `TabView` bleibt, damit der Eingang stabil ist) und die App sieht aus wie zuvor. Die eine Live-Verbindung (`LiveZentrale`)
 /// läuft nur, solange die App im Vordergrund ist (D7).
 struct HauptAnsicht: View {
     /// Inhalt der Vollbild-Ansicht; `testscan` ersetzt in Debug die Kamera (UI-Tests).
@@ -44,10 +44,9 @@ struct HauptAnsicht: View {
     }
 
     var body: some View {
-        Group {
-            // Nur der Eingang: keine Tab-Leiste mit einem einzigen Eintrag, die App sieht aus wie zuvor.
-            if bereiche.sichtbareBereiche.count > 1 { reiterAnsicht } else { eingang }
-        }
+        // Immer die TabView, damit der Eingang seine Identität (und einen offenen Vorgang) behält, wenn
+        // `/features` erst später Bereiche meldet. Mit nur dem Eingang bleibt die Tab-Leiste verborgen.
+        reiterAnsicht
         .sheet(isPresented: $einstellungenOffen) {
             EinstellungenAnsicht(sitzung: sitzung)
         }
@@ -73,7 +72,10 @@ struct HauptAnsicht: View {
 
     private var reiterAnsicht: some View {
         TabView(selection: $reiter) {
-            Tab("Eingang", systemImage: "tray", value: Bereich.eingang) { eingang }
+            Tab("Eingang", systemImage: "tray", value: Bereich.eingang) {
+                eingang
+                    .toolbarVisibility(bereiche.sichtbareBereiche.count > 1 ? .automatic : .hidden, for: .tabBar)
+            }
             if bereiche.archivAktiv {
                 Tab("Archiv", systemImage: "archivebox", value: Bereich.archiv) {
                     NavigationStack {

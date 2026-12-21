@@ -16,7 +16,7 @@ struct ArchivAnsicht: View {
         self.client = client
         self.bereiche = bereiche
         self.live = live
-        _modell = State(initialValue: ArchivModell(client: client, bereiche: bereiche))
+        _modell = State(initialValue: ArchivModell(client: client, bereiche: bereiche, live: live))
     }
 
     var body: some View {
@@ -40,6 +40,7 @@ struct ArchivAnsicht: View {
                     geloescht: { modell.entfernen(paperlessId: $0) })
             }
             .sheet(isPresented: $filterOffen) { ArchivFilterAnsicht(modell: modell) }
+            .task { await modell.geloeschtBeobachten() }
             .task { if modell.ladezustand != .bereit { await modell.laden() } }
             .task(id: suche) {
                 // Verzögert: erst nach einer kurzen Tipppause suchen.

@@ -196,9 +196,11 @@ final class HistorieModell {
 
     // MARK: - Live
 
-    /// Beginnt die Live-Aktualisierung (App im Vordergrund). Lädt vorher den Stand, damit nichts
-    /// aus der Zeit im Hintergrund fehlt; abonniert aber schon vor dem Laden, damit keine Meldung
-    /// aus der Ladezeit fehlt. Die Verbindung selbst öffnet die `LiveZentrale` (`HauptAnsicht`).
+    /// Beginnt die Live-Aktualisierung (App im Vordergrund). Abonniert vor dem Laden, damit keine
+    /// Meldung aus der Ladezeit fehlt. Ist noch nichts geladen, lädt sie die erste Seite; sonst
+    /// holt den Stand der Zeit im Hintergrund das `.wiederaufgebaut`, das die `LiveZentrale` beim
+    /// erneuten Öffnen der Verbindung verteilt (`HauptAnsicht` ruft danach `live.starten()`), damit
+    /// nicht doppelt geladen wird. Die Verbindung selbst öffnet die `LiveZentrale`.
     /// Ohne Wirkung, wenn sie schon läuft.
     func vordergrund() {
         guard liveAufgabe == nil else { return }
@@ -207,11 +209,7 @@ final class HistorieModell {
         let meldungen = abonnieren()
         liveAufgabe = Task { [weak self] in
             guard let self else { return }
-            if schonGeladen {
-                await laden(umfang: .behalten, still: true)
-            } else {
-                await laden()
-            }
+            if !schonGeladen { await laden() }
             await verarbeiten(meldungen)
         }
     }
@@ -235,7 +233,7 @@ final class HistorieModell {
                 await nachladen(id)
             case .wiederaufgebaut:
                 await laden(umfang: .behalten, still: true)
-            case .paperless, .rechnung, .empfaenger:
+            case .paperless, .rechnung, .empfaenger, .geloescht:
                 break
             }
         }

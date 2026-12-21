@@ -194,6 +194,8 @@ final class DokumentModell {
             try await client.dokumentLoeschen(paperlessId: paperlessId)
             geloescht = true
             geloeschtMelden(paperlessId)
+            // Auch Listen und Details in anderen Bereichen erfahren es (Rechnungen, Empfänger, Archiv).
+            live.verteilen(.geloescht(paperlessId))
         } catch {
             await aktionFehlgeschlagen(error, notiz: false)
         }

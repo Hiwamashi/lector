@@ -233,4 +233,16 @@ struct EmpfaengerModellTests {
         try? await Task.sleep(for: .milliseconds(100))
         #expect(await transport.anzahl(pfad: "/api/v1/recipients") == 3)
     }
+
+    @Test("Lokale Meldung .geloescht entfernt die Zeile und zählt die Anzahl herunter")
+    func geloeschtEntfernt() async {
+        let (m, _, zentrale, _) = await aufbau { _ in Self.liste([Self.zeile(1), Self.zeile(2)], anzahl: 2) }
+        let aufgabe = Task { await m.betreiben() }
+        #expect(await Hilfen.warten { m.ladezustand == .bereit && zentrale.abonnentenAnzahl == 1 })
+        zentrale.verteilen(.geloescht(99))
+        zentrale.verteilen(.geloescht(1))
+        #expect(await Hilfen.warten { m.zeilen.map(\.paperlessId) == [2] })
+        #expect(m.anzahl == 1)
+        aufgabe.cancel()
+    }
 }

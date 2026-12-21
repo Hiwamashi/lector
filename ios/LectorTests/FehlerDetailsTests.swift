@@ -93,4 +93,22 @@ struct FehlerDetailsTests {
         let zurueck = try JSONDecoder().decode(JSONWert.self, from: JSONEncoder().encode(wert))
         #expect(zurueck == wert)
     }
+
+    @Test("JSONWert: 0 und 1 bleiben Zahlen; ein Konfliktstand mit page_count 1, asn 1 und paperless_id 1 wird gelesen")
+    func zahlenSindKeineBools() throws {
+        let wert = try JSONDecoder().decode(JSONWert.self, from: Data(#"{"n":[0,1,2],"b":[true,false]}"#.utf8))
+        #expect(wert["n"]?.alsListe == [.zahl(0), .zahl(1), .zahl(2)])
+        #expect(wert["b"]?.alsListe == [.bool(true), .bool(false)])
+
+        let dokument = ArchivTestHilfen.dokument(id: 1, asn: 1).replacingOccurrences(of: #""page_count":2"#, with: #""page_count":1"#)
+        let f = fehler(409, #"{"error":{"code":"conflict","message":"Geändert.","details":{"current":\#(dokument),"flag":true}}}"#)
+        let aktuell = try #require(f.aktuellesDokument)
+        #expect(aktuell.paperlessId == 1)
+        #expect(aktuell.pageCount == 1)
+        #expect(aktuell.archiveSerialNumber == 1)
+        #expect(f.details?["flag"]?.alsBool == true)
+        // Rundlauf des ganzen Objekts verändert keinen Typ.
+        let details = JSONWert.objekt(try #require(f.details))
+        #expect(try JSONDecoder().decode(JSONWert.self, from: JSONEncoder().encode(details)) == details)
+    }
 }

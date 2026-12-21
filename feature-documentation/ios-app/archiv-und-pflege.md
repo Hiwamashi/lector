@@ -51,6 +51,8 @@ Tippt man auf ein Ergebnis, öffnet sich die Dokumentansicht (`DokumentZiel`). B
 
 Live: `DokumentModell.starten()` abonniert `LiveZentrale` mit `.paperless` und `.wiederaufgebaut`. Bei `pl:` mit der eigenen Kennung lädt das Modell neu. Ist das Formular geändert, überschreibt es nichts; es setzt nur den Hinweis „Dokument wurde geändert“ (`hinweis`).
 
+Löschen: `loeschen()` setzt `geloescht`, ruft den Rückruf `geloescht` (Archivliste) und verteilt zusätzlich lokal `StromMeldung.geloescht(paperlessId)` über die `LiveZentrale`. Das erreicht auch Rechnungsliste, Rechnungsdetail, Empfängerliste und Archivliste, wenn die Dokumentansicht aus einem anderen Bereich über `ZielNavigation` geöffnet wurde (ohne Rückrufe). Die Archivliste beobachtet die Meldung selbst (`ArchivModell.geloeschtBeobachten()`). Den Verweis „Vorgang im Eingang“ (`VorgangsZiel`) registriert `ZielNavigation`, nicht die Dokumentansicht.
+
 ### Datei ansehen (DateiBetrachter)
 
 „Datei ansehen“ öffnet `DateiBetrachter` mit `GET /api/v1/paperless/{id}/file`:

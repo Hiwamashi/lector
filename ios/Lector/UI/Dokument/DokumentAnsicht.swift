@@ -5,7 +5,8 @@ import SwiftUI
 ///
 /// Wird vom Archiv geöffnet und von anderen Bereichen (Rechnungsdetail, Vorgang) mit
 /// `DokumentAnsicht(paperlessId:client:bereiche:live:)`. Der Verweis auf die Rechnung ist ein
-/// `NavigationLink(value: RechnungsZiel)`; die Zielansicht registriert der Rechnungen-Bereich.
+/// `NavigationLink(value: RechnungsZiel)`, der auf den Vorgang ein `NavigationLink(value: VorgangsZiel)`;
+/// beide Zielansichten registriert `ZielNavigation` (einmal je Stapel), nicht diese Ansicht.
 /// `geaendert` und `geloescht` melden Änderungen an eine Liste dahinter.
 struct DokumentAnsicht: View {
     let client: APIClient
@@ -36,9 +37,6 @@ struct DokumentAnsicht: View {
         .navigationTitle(modell.dokument?.title ?? "Dokument")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { werkzeugleiste }
-        .navigationDestination(for: VorgangsZiel.self) { ziel in
-            VorgangVerweis(id: ziel.id, client: client, live: live)
-        }
         .task { await modell.starten() }
         .onChange(of: modell.geloescht) { _, neu in if neu { dismiss() } }
         .confirmationDialog(

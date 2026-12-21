@@ -154,6 +154,20 @@ struct ArchivModellTests {
         #expect(modell.tagName(6) == "Strom")
         #expect(modell.korrespondentName(nil) == nil)
     }
+
+    @Test("Lokale Meldung .geloescht entfernt die Zeile auch ohne Rückruf der Dokumentansicht")
+    func geloeschtBeobachten() async {
+        let (client, _) = Hilfen.client { _ in ArchivTestHilfen.archiv(ids: [3, 2, 1]) }
+        let zentrale = ArchivTestHilfen.zentrale(client)
+        let modell = ArchivModell(client: client, bereiche: BereichsModell(client: client), live: zentrale)
+        await modell.laden()
+        let aufgabe = Task { await modell.geloeschtBeobachten() }
+        #expect(await Hilfen.warten { zentrale.abonnentenAnzahl == 1 })
+        zentrale.verteilen(.geloescht(2))
+        #expect(await Hilfen.warten { modell.zeilen.map(\.paperlessId) == [3, 1] })
+        #expect(modell.anzahl == 2)
+        aufgabe.cancel()
+    }
 }
 
 /// Zählt Aufrufe einer Attrappen-Antwort.

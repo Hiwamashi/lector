@@ -330,4 +330,25 @@ struct RechnungsModellTests {
         #expect(a.modell.ladezustand == .fehler("Nicht eingerichtet."))
         #expect(await a.transport.anzahl(pfad: "/api/v1/features") == vorher + 1)
     }
+
+    @Test("404 not_found beim Laden: die Rechnung gilt als verschwunden, kein Fehlerzustand zum Wiederholen")
+    func nichtGefunden() async {
+        let a = await aufbau { _ in .fehler(404, "not_found", "Rechnung nicht gefunden.") }
+        await a.modell.laden()
+        #expect(a.modell.verschwunden)
+    }
+
+    @Test("Lokale Meldung .geloescht mit der Paperless-Kennung der Rechnung: verschwunden; andere Kennungen nicht")
+    func geloeschtVerschwunden() async {
+        let a = await aufbau { _ in .json(RechnungenHilfen.detail()) }
+        let aufgabe = Task { await a.modell.betreiben() }
+        #expect(await Hilfen.warten { a.modell.rechnung != nil && a.zentrale.abonnentenAnzahl == 1 })
+        a.zentrale.verteilen(.geloescht(5))
+        a.zentrale.verteilen(.paperless(1037))
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(!a.modell.verschwunden)
+        a.zentrale.verteilen(.geloescht(1037))
+        #expect(await Hilfen.warten { a.modell.verschwunden })
+        aufgabe.cancel()
+    }
 }

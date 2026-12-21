@@ -25,11 +25,14 @@ final class ArchivModell {
 
     private let client: APIClient
     private let bereiche: BereichsModell
+    private let live: LiveZentrale?
     private var generation = 0
 
-    init(client: APIClient, bereiche: BereichsModell) {
+    /// `live` ist nur für das Entfernen gelöschter Dokumente nötig (`geloeschtBeobachten()`).
+    init(client: APIClient, bereiche: BereichsModell, live: LiveZentrale? = nil) {
         self.client = client
         self.bereiche = bereiche
+        self.live = live
     }
 
     var weitereVerfuegbar: Bool { seite < gesamtSeiten }
@@ -161,6 +164,15 @@ final class ArchivModell {
         guard let index = zeilen.firstIndex(where: { $0.paperlessId == paperlessId }) else { return }
         zeilen.remove(at: index)
         anzahl = max(0, anzahl - 1)
+    }
+
+    /// Liest die lokale Meldung `.geloescht`, bis die Aufgabe endet: Ein Dokument, das in einem anderen
+    /// Bereich gelöscht wurde (Rechnungsdetail, Eingang), verschwindet auch hier.
+    func geloeschtBeobachten() async {
+        guard let live else { return }
+        for await meldung in live.abonnieren([.geloescht]) {
+            if case .geloescht(let id) = meldung { entfernen(paperlessId: id) }
+        }
     }
 
     /// Neuer Stand eines Dokuments (gespeicherte Metadaten): Zeile angleichen.
