@@ -1207,7 +1207,7 @@ Dokumente stammen aus Lector-Vorgängen (Hinweis „Aus Lector“). Die beiden D
 
 ## Zusatz-Feature: Metadaten-Pflege (metadaten-pflege) — im Einsatz
 
-Lector bearbeitet in der Dokumentansicht Titel, Datum, Korrespondent, Dokumenttyp, Tags und Archivnummer (ASN) eines Paperless-Dokuments. Notizen lassen sich hinzufügen und löschen, Dokumente in den Papierkorb von Paperless verschieben. Neue Stammdaten entstehen beim Bearbeiten ohne automatische Zuordnung. Parallele Änderungen in Paperless erkennt Lector über den Änderungszeitpunkt und speichert dann nicht. Grenze in `PRODUCT.md`. Change: `openspec/changes/metadaten-pflege/`. Doku: `feature-documentation/paperless-integration/metadaten-pflege.md`.
+Lector bearbeitet in der Dokumentansicht Titel, Datum, Korrespondent, Dokumenttyp, Tags und Archivnummer (ASN) eines Paperless-Dokuments. Notizen lassen sich hinzufügen und löschen, Dokumente in den Papierkorb von Paperless verschieben. Neue Stammdaten entstehen beim Bearbeiten ohne automatische Zuordnung. Parallele Änderungen in Paperless erkennt Lector über den Änderungszeitpunkt und speichert dann nicht. Grenze in `PRODUCT.md`. Change: `openspec/changes/archive/2026-12-21-metadaten-pflege/`. Doku: `feature-documentation/paperless-integration/metadaten-pflege.md`.
 
 Datenbank: neue Spalte `documents.paperless_deleted_at` (nullable, per ALTER TABLE beim Start), neues Ereignis `paperless_deleted`. Ältere Versionen ignorieren die Spalte. Rollback über das vorherige Image.
 
