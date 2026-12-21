@@ -48,7 +48,7 @@
   {% if filtered %}<a class="link" href="/archiv">Filter zurücksetzen</a>{% endif %}
 </form>
 
-<p class="muted">{{ count }} {{ "Dokument" if count == 1 else "Dokumente" }}</p>
+<p class="muted" id="archive-count">{{ count }} {{ "Dokument" if count == 1 else "Dokumente" }}</p>
 
 <div class="table-scroll">
 <table class="history history--archive" data-fragment="{{ fragment_url }}">

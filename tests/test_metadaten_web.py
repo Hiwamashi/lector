@@ -249,7 +249,7 @@ def test_save_conflict_returns_409_with_form_hint_and_header(client, monkeypatch
     resp = c.post("/paperless/77/metadaten", data=SAVE)
     assert resp.status_code == 409
     html = resp.text
-    assert "inzwischen geändert" in html
+    assert html.count("inzwischen geändert") == 1  # Abnahme: Satz stand doppelt
     assert 'name="title" value="Mein Titel"' in html  # Eingabe bleibt stehen
     assert "in Paperless jetzt: Neuer Titel aus Paperless" in html
     assert 'name="modified" value="2026-05-03T09:00:00Z"' in html

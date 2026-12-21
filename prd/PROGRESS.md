@@ -1205,9 +1205,9 @@ Rollout an.
 Suche mit Zeitraum, Seitenleiste mit Vorschau sowie Hell- und Dunkelmodus geprüft. Fast alle
 Dokumente stammen aus Lector-Vorgängen (Hinweis „Aus Lector“). Die beiden Darstellungsfehler sind behoben (PR #41, Commit `d4d075b`): Auf Handybreite ragte die Korrespondenten-Auswahl über den Rand und die Tabelle scrollte seitlich; auf breiten Fenstern war die Titelspalte zugunsten der Tags zu schmal.
 
-## Zusatz-Feature: Metadaten-Pflege (metadaten-pflege) — umgesetzt, Rollout ausstehend
+## Zusatz-Feature: Metadaten-Pflege (metadaten-pflege) — im Einsatz
 
-Lector bearbeitet in der Dokumentansicht Titel, Datum, Korrespondent, Dokumenttyp, Tags und Archivnummer (ASN) eines Paperless-Dokuments. Notizen lassen sich hinzufügen und löschen, Dokumente in den Papierkorb von Paperless verschieben. Neue Stammdaten entstehen beim Bearbeiten ohne automatische Zuordnung. Parallele Änderungen in Paperless erkennt Lector über den Änderungszeitpunkt und speichert dann nicht. Grenze in `PRODUCT.md`. Change: `openspec/changes/metadaten-pflege/`. Doku: `feature-documentation/paperless-integration/metadaten-pflege.md`.
+Lector bearbeitet in der Dokumentansicht Titel, Datum, Korrespondent, Dokumenttyp, Tags und Archivnummer (ASN) eines Paperless-Dokuments. Notizen lassen sich hinzufügen und löschen, Dokumente in den Papierkorb von Paperless verschieben. Neue Stammdaten entstehen beim Bearbeiten ohne automatische Zuordnung. Parallele Änderungen in Paperless erkennt Lector über den Änderungszeitpunkt und speichert dann nicht. Grenze in `PRODUCT.md`. Change: `openspec/changes/archive/2026-12-21-metadaten-pflege/`. Doku: `feature-documentation/paperless-integration/metadaten-pflege.md`.
 
 Datenbank: neue Spalte `documents.paperless_deleted_at` (nullable, per ALTER TABLE beim Start), neues Ereignis `paperless_deleted`. Ältere Versionen ignorieren die Spalte. Rollback über das vorherige Image.
 
@@ -1220,8 +1220,8 @@ Datenbank: neue Spalte `documents.paperless_deleted_at` (nullable, per ALTER TAB
 | Löschen in den Papierkorb, lokale Bezüge aufräumen (`forget_paperless_document`), Dublettenprüfung ignoriert gelöschte Vorgänge | ✅ |
 | Routen `/paperless/{id}/metadaten`, `/notizen`, `/loeschen` nur mit Paperless-Anbindung | ✅ |
 | Abgleich der Doku mit dem Code und Testlauf: pytest 1275 grün, `ruff check` sauber; Review-Befunde (Refresh nach Formularfehler, Konflikt nur für geänderte Felder, ASN-Vorabprüfung, 404 beim Löschen, Datumsformat) behoben | ✅ |
-| Rollout (Merge, Image-Build, Komodo); Token-Rechte und Paperless-Version am NAS prüfen | offen |
-| Sichtprüfung im Browser: Bearbeiten-Modus, Tag-Filter, Rückfragen, Hell/Dunkel, Handybreite | offen |
+| Rollout (PR #42, Image aus `a3b50d1`, Komodo); Paperless 3.6.2, Token-Nutzer mit allen nötigen Rechten | ✅ |
+| Abnahme im Browser mit Testdokument (Bearbeiten, neuer Tag, Konflikt, Notizen, Löschen aus der Seitenleiste); doppelter Konflikt-Satz und Archiv-Zähler nach dem Löschen nachgebessert | ✅ |
 
 Offen und bewusst nicht umgesetzt:
 
