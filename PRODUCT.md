@@ -28,8 +28,8 @@ sofort was, warum und in welchem Schritt.
 
 ## Positioning
 
-Lector ist die Oberfläche für den Alltag mit Dokumenten, Paperless-ngx ist das Backend für
-Details und Pflege. Der Kern bleibt ein Veredelungsschritt vor Paperless: Lector verbessert die
+Lector ist die einzige Oberfläche im Alltag mit Dokumenten, Paperless-ngx ist das Backend.
+Pflege und Sonderfälle bleiben vorerst bei Paperless. Der Kern bleibt ein Veredelungsschritt vor Paperless: Lector verbessert die
 Texterkennung schwieriger Vorlagen (schlechte Scans, Fotos, gemischte Formate), bei der die
 eingebaute Tesseract-OCR an Grenzen stößt. Die OCR-Engine ist über ein Adapter-Interface
 austauschbar.
@@ -41,8 +41,15 @@ wechseln muss. Die Grenze:
   Fields, Archivnummer) und Notizen.
 - **Bearbeitbar, nur soweit es zu Lector-Abläufen gehört:** Empfänger, Rechnungsdaten (Betrag,
   IBAN, Verwendungszweck, „überwiesen“) und der SevDesk-Export.
-- **Bleibt in Paperless:** Tags, Korrespondenten, Dokumenttypen, Regeln und Berechtigungen.
+- **Bleibt in Paperless:** Regeln, Berechtigungen und die Klassifizierung per Regel. Tags, Korrespondenten
+  und Dokumenttypen bleiben vorerst in Paperless; ihre Pflege ist mit `metadaten-pflege` (geplant) vorgesehen.
   Klassifizierung im Sinn von Dokumenttyp, Tags und Korrespondent macht Lector nicht.
+
+Geplant (Change `dokument-archiv`, in Arbeit): ein Archiv, das alle Paperless-Dokumente lesend durchsuchbar macht,
+nicht nur die von Lector verarbeiteten. Die Grenze oben ändert der Change `metadaten-pflege` (geplant): Lector soll
+dann Titel, Datum, Korrespondent, Dokumenttyp, Tags, Archivnummer und Notizen bearbeiten, neue Stammdaten beim
+Bearbeiten anlegen, Dokumente in den Papierkorb verschieben und Korrespondenten mit KI-Unterstützung zusammenführen.
+Bis dahin gilt die Grenze oben.
 
 Hinweis zur Sichtbarkeit: Die Dokumentansicht zeigt jedes Dokument, das Lectors Paperless-Token
 lesen darf. Bei `AUTH_MODE=paperless` sehen damit alle angemeldeten Nutzer alle diese Dokumente,
@@ -66,7 +73,7 @@ nicht nur die von Lector verarbeiteten. Eine Freigabe pro Dokument gibt es nicht
      `FEATURE_PAPERLESS_SYNC`.
 - Die meiste Zeit arbeitet Lector unbeobachtet. Die UI ist Kontroll- und Nacharbeitsinstrument
   und, seit der Dokumentansicht, der Ort für den Alltag mit Paperless-Dokumenten. Pflege und
-  Sonderfälle bleiben bei Paperless.
+  Sonderfälle bleiben vorerst bei Paperless.
 
 ## Capabilities and Constraints
 
@@ -84,8 +91,9 @@ nicht nur die von Lector verarbeiteten. Eine Freigabe pro Dokument gibt es nicht
 - UI-Stack: serverseitige Jinja2-Templates, offline-CSS, Vanilla-JS — **kein**
   Node-Buildchain, keine CDN-Abhängigkeiten zur Laufzeit.
 - Oberflächensprache Deutsch.
-- Explizit ausgeschlossen: Klassifizierung im Sinn von Dokumenttyp, Tags und Korrespondent
-  (bleibt bei Paperless) und eigenes Scannen.
+- Explizit ausgeschlossen: automatische Klassifizierung im Sinn von Dokumenttyp, Tags und
+  Korrespondent (bleibt bei Paperless; Korrigieren von Hand folgt mit `metadaten-pflege`) und
+  eigenes Scannen.
 - Inhaltliche Auswertung nur für Lector-eigene Abläufe: Zahldaten für den GiroCode
   (deterministisch aus E-Rechnungen, heuristisch aus dem OCR-Text, vom Nutzer korrigierbar),
   Empfänger-Vorschlag und Kontext-Einstufung „IT-Consulting“ für den SevDesk-Export sowie der
@@ -117,9 +125,10 @@ nicht nur die von Lector verarbeiteten. Eine Freigabe pro Dokument gibt es nicht
    Erfolg mit einem Blick und drängt sich nicht auf.
 2. **Fehler sind erklärbar.** Wenn etwas hängt oder scheitert, zeigt die UI Schritt, Grund
    und nächsten Retry — ohne Logs auf dem NAS lesen zu müssen.
-3. **Lector ist die Alltags-UI, Paperless der Ort für Details und Pflege.** Lector zeigt
+3. **Lector ist die einzige Oberfläche im Alltag, Paperless ist das Backend.** Lector zeigt
    Paperless-Dokumente lesend und bearbeitet nur, was zu Lector-Abläufen gehört. Tags,
-   Korrespondenten, Dokumenttypen, Regeln und Berechtigungen bleiben in Paperless.
+   Korrespondenten, Dokumenttypen, Regeln und Berechtigungen bleiben vorerst in Paperless;
+   die Pflege von Metadaten folgt mit `metadaten-pflege` (geplant).
 4. **Deterministisch vor clever.** Erkennung und Routing sind nachvollziehbar; nichts wird
    geraten.
 5. **Für Fremde betreibbar.** Konfiguration und UI setzen kein Wissen über das

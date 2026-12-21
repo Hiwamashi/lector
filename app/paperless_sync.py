@@ -34,6 +34,8 @@ from .girocode import (
     valid_iban,
 )
 from .models import (
+    ArchivePage,
+    ArchiveRow,
     GiroStatus,
     InvoiceEventType,
     MatchKind,
@@ -73,6 +75,10 @@ _ALL_INVOICES = 1_000_000
 
 # Seitengröße der Empfänger-Übersicht.
 RECIPIENT_PAGE_SIZE = 50
+
+# Archiv: Seitengröße und die erlaubten Sortierungen (Design D2/D3); die erste ist der Standard.
+ARCHIVE_PAGE_SIZE = 50
+ARCHIVE_SORTS = ("-created", "created", "-added", "title")
 
 # Nach so vielen Fehlschlägen in Folge wird der Lauf beendet: ein dauerhaft gedrosseltes
 # oder fehlkonfiguriertes Konto soll nicht wirkungslos durch hunderte Dokumente laufen.
@@ -1312,6 +1318,105 @@ class PaperlessSync:
                     )
                 )
             return rows, page_obj, field
+
+    async def list_archive(
+        self,
+        *,
+        page: int = 1,
+        query: str | None = None,
+        correspondent: int | None = None,
+        document_type: int | None = None,
+        tag_ids: Iterable[int] = (),
+        created_from: str | None = None,
+        created_to: str | None = None,
+        sort: str = ARCHIVE_SORTS[0],
+    ) -> ArchivePage:
+        """Liest eine Archivseite aus Paperless (Suche, Filter, Sortierung) samt Namen.
+
+        Filter-IDs, die Paperless nicht kennt, und unbekannte Sortierwerte werden verworfen
+        statt als Fehler zu enden. Die Herkunft aus Lector kommt für alle Zeilen der Seite aus
+        einer Sammelabfrage (jüngster Vorgang je Dokument). Netzwerkfehler laufen als
+        ``httpx.HTTPError`` durch.
+        """
+        tag_wanted = list(dict.fromkeys(tag_ids))
+        async with self._paperless() as client:
+            # Filter-IDs kommen aus der Adresse und sind damit fremde Eingaben: Sie werden nur
+            # gegen die zwischengespeicherten Listen geprüft und lösen kein Neuladen aus, sonst
+            # könnte jede erfundene ID einen Abruf bei Paperless und einen Cache-Eintrag
+            # erzwingen. Neu geladen wird nur für IDs, die Paperless selbst liefert (unten).
+            corr = await self._names(client, "correspondent")
+            types = await self._names(client, "document_type")
+            tags = await self._names(client, "tag")
+            if correspondent is not None and correspondent not in corr:
+                correspondent = None
+            if document_type is not None and document_type not in types:
+                document_type = None
+            tag_wanted = [t for t in tag_wanted if t in tags]
+            if sort not in ARCHIVE_SORTS:
+                sort = ARCHIVE_SORTS[0]
+
+            async def fetch(number: int) -> DocumentPage:
+                return await client.search_documents(
+                    page=number,
+                    page_size=ARCHIVE_PAGE_SIZE,
+                    query=query,
+                    ordering=sort,
+                    correspondent_id=correspondent,
+                    document_type_id=document_type,
+                    tag_ids=tag_wanted,
+                    created_from=created_from,
+                    created_to=created_to,
+                )
+
+            try:
+                page_obj = await fetch(page)
+            except httpx.HTTPStatusError as exc:
+                # Paperless antwortet auf eine Seite hinter dem Ende mit 404 (z. B. nach
+                # einem Filterwechsel im geteilten Link): dann die erste Seite zeigen.
+                if page > 1 and exc.response.status_code == 404:
+                    page_obj = await fetch(1)
+                else:
+                    raise
+            docs = page_obj.documents
+            # Von Paperless gelieferte, noch unbekannte IDs (z. B. ein eben angelegter Tag)
+            # dürfen die Namensliste einmal neu laden – wie in den übrigen Listen.
+            corr = await self._names(
+                client, "correspondent", [d.correspondent_id for d in docs if d.correspondent_id]
+            )
+            types = await self._names(
+                client, "document_type", [d.document_type_id for d in docs if d.document_type_id]
+            )
+            tags = await self._names(client, "tag", [t for d in docs for t in d.tag_ids])
+            origin = self.repo.latest_document_ids_by_paperless([d.id for d in docs])
+            rows = [
+                ArchiveRow(
+                    paperless_id=d.id,
+                    title=d.title or f"#{d.id}",
+                    correspondent=corr.get(d.correspondent_id) if d.correspondent_id else None,
+                    document_type=types.get(d.document_type_id) if d.document_type_id else None,
+                    tags=[tags.get(t, f"#{t}") for t in d.tag_ids],
+                    document_date=_parse_paperless_date(d.created),
+                    lector_document_id=origin.get(d.id),
+                )
+                for d in page_obj.documents
+            ]
+
+        def by_name(names: dict[int, str]) -> list[tuple[int, str]]:
+            return sorted(names.items(), key=lambda item: (item[1].casefold(), item[0]))
+
+        return ArchivePage(
+            rows=rows,
+            count=page_obj.count,
+            page=page_obj.page,
+            total_pages=page_obj.total_pages,
+            correspondents=by_name(corr),
+            document_types=by_name(types),
+            tags=by_name(tags),
+            correspondent=correspondent,
+            document_type=document_type,
+            tag_ids=tag_wanted,
+            sort=sort,
+        )
 
     async def set_recipient(self, paperless_id: int, label: str | None) -> bool:
         """Schreibt den Empfänger (oder leert ihn bei ``label=None``) ins Paperless-Feld.

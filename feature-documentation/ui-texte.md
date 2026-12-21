@@ -29,8 +29,12 @@ sichtbare Text ist übersetzt.
 
 - **Fehlgeschlagen** — Endzustand `failed` (Dokument) bzw. SevDesk `failed`. Nicht „Fehler“:
   das las sich wie ein Zähler.
-- **Alle Dokumente / Alle Rechnungen** — Rücksprung aus Detailansichten; entspricht der
-  Navigation. Nicht „Übersicht“ oder „Dashboard“.
+- **Eingang / Archiv** — Navigation: **Eingang** ist die Liste der Lector-Vorgänge (Adresse `/`,
+  früher „Dokumente“), **Archiv** listet alle Paperless-Dokumente (`/archiv`, nur mit
+  Paperless-Anbindung). „Aus Lector“ im Archiv markiert Dokumente mit Lector-Vorgang.
+- **Alle Dokumente / Alle Rechnungen** — Rücksprung aus Detailansichten; entspricht dem Eingang
+  bzw. den Rechnungen in der Navigation. Nicht „Übersicht“ oder „Dashboard“. Der Link
+  „← Alle Dokumente“ in `detail.html` heißt noch so (unverändert gelassen).
 - **Ergebnis-PDF** — `output_path`. **Herkunft der Zahldaten** — `source`.
 - **Nach Paperless zurückgeschrieben** — `written_back_at` (vorher „Rückschrieb“).
 

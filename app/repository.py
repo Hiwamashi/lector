@@ -357,6 +357,23 @@ class Repository:
             ).fetchone()
         return _row_to_document(row) if row else None
 
+    def latest_document_ids_by_paperless(self, paperless_ids: list[int]) -> dict[int, int]:
+        """Jüngster Lector-Vorgang (höchste ID) je Paperless-ID, nur für die genannten IDs.
+
+        Eine einzige Abfrage; Paperless-IDs ohne Vorgang fehlen im Ergebnis.
+        """
+        ids = sorted(set(paperless_ids))
+        if not ids:
+            return {}
+        marks = ",".join("?" for _ in ids)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT paperless_id, MAX(id) AS document_id FROM documents "
+                f"WHERE paperless_id IN ({marks}) GROUP BY paperless_id",
+                ids,
+            ).fetchall()
+        return {int(r["paperless_id"]): int(r["document_id"]) for r in rows}
+
     def find_by_hash_active(self, file_hash: str) -> Document | None:
         """Findet ein nicht endgültig fehlgeschlagenes Dokument mit gleichem Hash."""
         with self._lock:

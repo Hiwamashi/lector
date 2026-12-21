@@ -1,0 +1,27 @@
+{% if not rows %}
+<tr class="empty"><td colspan="6">
+  <span class="empty-title">Keine Dokumente gefunden.</span>
+  {% if filtered %}
+  <span class="empty-hint"><a class="link" href="/archiv">Filter zurücksetzen</a></span>
+  {% endif %}
+</td></tr>
+{% endif %}
+{# Signatur: Titel, Namen und Herkunft — ändert sich eines, leuchtet die Zeile beim Refresh auf. #}
+{% for row in rows %}
+<tr data-row-id="{{ row.paperless_id }}"
+    {%- if panel_enabled %} data-panel-url="/fragment/paperless/{{ row.paperless_id }}" data-page-url="/paperless/{{ row.paperless_id }}"{% if current_doc == row.paperless_id %} aria-current="true"{% endif %}{% endif %}
+    data-rev="{{ row.title }}:{{ row.correspondent or '' }}:{{ row.document_type or '' }}:{{ row.tags|join(',') }}:{{ row.lector_document_id or '' }}">
+  <td class="invoice-date">{{ row.document_date | fmt_date }}</td>
+  <td class="filename"><a href="/paperless/{{ row.paperless_id }}">{{ row.title }}</a></td>
+  <td class="col-secondary">{{ row.correspondent or "—" }}</td>
+  <td class="col-secondary">{{ row.document_type or "—" }}</td>
+  <td class="col-secondary">
+    {% if row.tags %}<span class="tag-list">{% for t in row.tags %}<span class="tag">{{ t }}</span>{% endfor %}</span>{% else %}—{% endif %}
+  </td>
+  <td>
+    {% if row.lector_document_id %}
+    <a class="link" href="/documents/{{ row.lector_document_id }}" title="Dieses Dokument lief durch Lector">Aus Lector</a>
+    {% endif %}
+  </td>
+</tr>
+{% endfor %}

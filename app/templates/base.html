@@ -15,7 +15,8 @@
     </a>
     {% block topnav %}
     <nav class="topnav">
-      <a href="/">Dokumente</a>
+      <a href="/">Eingang</a>
+      {% if archive_enabled(request) %}<a href="/archiv">Archiv</a>{% endif %}
       <a href="/invoices">Rechnungen</a>
       <a href="/empfaenger">Empfänger</a>
     </nav>
