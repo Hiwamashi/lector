@@ -35,10 +35,10 @@ Server-Tests laufen mit `uv run pytest`, Lint mit `uv run ruff check`. Nach neue
 
 ## 4. Rechnungen und SevDesk
 
-- [ ] 4.1 `RechnungsListenModell` und Ansicht: Suche, „offen“ vorausgewählt, Sortierung, Nachladen mit `offset` in Seiten zu 100, bis `truncated` `false` ist. Live: Zeile bei `inv:` ersetzen. Prüfen: Unit-Tests für zweite Seite, Ende der Liste und Entfernen einer als überwiesen markierten Rechnung bei „offen“.
-- [ ] 4.2 GiroCode (D6): QR aus `epc_payload` mit Fehlerkorrektur M, Hinweis je `giro_status` ohne Text. Prüfen: Unit-Test liest den Code mit `CIDetector` zurück und vergleicht ihn mit dem EPC-Text.
-- [ ] 4.3 `RechnungsModell` und Detail: Zahldaten einzeln kopierbar, Zahldaten-Formular (Betrag mit deutschem Dezimalkomma), „überwiesen“ setzen und zurücknehmen, Verweis auf die Dokumentansicht. Live bei `inv:`. Prüfen: Unit-Tests für Speichern, ungültige IBAN (kein GiroCode, Hinweis) und Umschalten von „überwiesen“.
-- [ ] 4.4 SevDesk-Abschnitt (nur mit Bereich `sevdesk`): Stand, Einstufung, Abgleich, Sperren. Export mit allen Ausgängen (`needs_confirmation` → Rückfrage → `confirm: true`; `blocked` mit Gründen; `uncertain` sperrt den Knopf). Kandidaten bestätigen oder verwerfen (`match_not_open` → neu laden). SevDesk-Stand mit „Neu abrufen“. Prüfen: Unit-Tests je Export-Ausgang und für beide Entscheidungen. UI-Test „Rechnung → GiroCode sichtbar → überwiesen“.
+- [x] 4.1 `RechnungsListenModell` und Ansicht: Suche, „offen“ vorausgewählt, Sortierung, Nachladen mit `offset` in Seiten zu 100, bis `truncated` `false` ist. Live: Zeile bei `inv:` ersetzen. Prüfen: Unit-Tests für zweite Seite, Ende der Liste und Entfernen einer als überwiesen markierten Rechnung bei „offen“.
+- [x] 4.2 GiroCode (D6): QR aus `epc_payload` mit Fehlerkorrektur M, Hinweis je `giro_status` ohne Text. Prüfen: Unit-Test liest den Code mit `CIDetector` zurück und vergleicht ihn mit dem EPC-Text.
+- [x] 4.3 `RechnungsModell` und Detail: Zahldaten einzeln kopierbar, Zahldaten-Formular (Betrag mit deutschem Dezimalkomma), „überwiesen“ setzen und zurücknehmen, Verweis auf die Dokumentansicht. Live bei `inv:`. Prüfen: Unit-Tests für Speichern, ungültige IBAN (kein GiroCode, Hinweis) und Umschalten von „überwiesen“.
+- [x] 4.4 SevDesk-Abschnitt (nur mit Bereich `sevdesk`): Stand, Einstufung, Abgleich, Sperren. Export mit allen Ausgängen (`needs_confirmation` → Rückfrage → `confirm: true`; `blocked` mit Gründen; `uncertain` sperrt den Knopf). Kandidaten bestätigen oder verwerfen (`match_not_open` → neu laden). SevDesk-Stand mit „Neu abrufen“. Prüfen: Unit-Tests je Export-Ausgang und für beide Entscheidungen. UI-Test „Rechnung → GiroCode sichtbar → überwiesen“.
 
 ## 5. Empfänger und Vorgang
 
