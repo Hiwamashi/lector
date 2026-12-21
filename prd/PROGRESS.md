@@ -1182,7 +1182,7 @@ ein bis zwei Stunden springen, falls sie bisher in UTC standen.
 Uhrzeiten waren schon vorher in Ortszeit (unverändert nach dem Rollout); `tzdata` sichert das jetzt
 unabhängig vom Basis-Image ab.
 
-## Archiv aller Paperless-Dokumente (Change `dokument-archiv`) — umgesetzt, Rollout offen
+## Archiv aller Paperless-Dokumente (Change `dokument-archiv`) — im Einsatz
 
 Neuer Bereich **Archiv** (`/archiv`, nur mit Paperless-Anbindung): alle lesbaren Paperless-Dokumente mit
 Volltextsuche, Filtern (Korrespondent, Dokumenttyp, Tags alle, Zeitraum), Sortierung, Seiten (50) und
@@ -1200,3 +1200,9 @@ Bekannt: Wie die Empfänger-Liste lädt das Archiv bei jedem Live-Ereignis die a
 Paperless (auch mit Volltextsuche). Bei großen Beständen ggf. auf reines Nachladen der
 Seitenleiste umstellen. Die Sichtprüfung in Hell- und Dunkelmodus und auf Handybreite steht mit dem
 Rollout an.
+
+**Rollout (2026-12-21):** Image aus Merge `3a6b985` (PR #39) läuft. Archiv mit 1653 Dokumenten,
+Suche mit Zeitraum, Seitenleiste mit Vorschau sowie Hell- und Dunkelmodus geprüft. Fast alle
+Dokumente stammen aus Lector-Vorgängen (Hinweis „Aus Lector“). Offene Kleinigkeiten der Darstellung:
+Auf Handybreite ragt die Korrespondenten-Auswahl über den Rand, die Tabelle scrollt seitlich, und auf
+breiten Fenstern ist die Titelspalte zugunsten der Tags zu schmal.
