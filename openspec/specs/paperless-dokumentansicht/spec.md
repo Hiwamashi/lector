@@ -104,7 +104,7 @@ zeigen und die Metadaten trotzdem anzeigen, soweit sie abrufbar sind.
 
 ### Requirement: Die Ansicht öffnet sich aus jeder Liste als Seitenleiste
 
-Die Listen Rechnungen, Empfänger und Dokumente MÜSSEN die Ansicht eines Eintrags als
+Die Listen Eingang (bisher „Dokumente“), Archiv, Rechnungen und Empfänger MÜSSEN die Ansicht eines Eintrags als
 Seitenleiste neben der Liste öffnen, ohne die Seite zu wechseln. Das geöffnete Dokument
 MUSS in der Adresse der Seite stehen, sodass Neuladen, Zurück-Taste und ein geteilter Link
 denselben Zustand wiederherstellen. Filter, Sortierung und Scrollposition der Liste MÜSSEN
@@ -133,6 +133,12 @@ eigene Seite öffnen.
 
 - **WHEN** JavaScript nicht ausgeführt wird und der Nutzer einen Eintrag anklickt
 - **THEN** öffnet sich die Ansicht als eigene Seite
+
+#### Scenario: Aus dem Archiv öffnen
+
+- **WHEN** der Nutzer im gefilterten Archiv einen Eintrag anklickt
+- **THEN** öffnet sich die Ansicht als Seitenleiste, Suche und Filter des Archivs bleiben erhalten,
+  und die Adresse enthält das geöffnete Dokument
 
 ### Requirement: Die Seitenleiste ist per Tastatur bedienbar
 

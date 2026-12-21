@@ -18,14 +18,14 @@ bewusste Abweichungen vom PRD sind in `PROGRESS.md` begründet (u. a. UI-Stack, 
 Drehung der Seiten).
 
 **Prämisse (2026-12-20):** Im Alltag nutzt man nur noch Lector; Paperless ist das Backend. Der Bereich Archiv
-(lesende Suche über alle Paperless-Dokumente, Change `dokument-archiv`) ist in Arbeit. Das Bearbeiten von Metadaten
+(lesende Suche über alle Paperless-Dokumente, Change `dokument-archiv`) ist im Einsatz. Das Bearbeiten von Metadaten
 folgt mit `metadaten-pflege` (geplant); bis dahin gilt die Grenze aus `PRODUCT.md`.
 
 ## Was ist Lector?
 
 Lector ist ein lokaler Backend-Service (zusätzlicher Docker-Container im bestehenden Paperless-ngx-Compose-Stack). Er überwacht einen Eingangsordner, veredelt eingehende Dokumente (Bilder, PDF, TIFF) per Cloud-OCR (Google Document AI) zu durchsuchbaren „Sandwich"-PDFs und legt sie für den automatischen Import in Paperless-ngx ab. E-Rechnungen (XRechnung, ZUGFeRD/Factur-X) werden deterministisch erkannt und **unverändert** durchgereicht.
 
-**Kernprinzip:** Lector schiebt sich als Veredelungsschritt **vor** Paperless, ersetzt es nicht. Lector ist die einzige Oberfläche im Alltag, Paperless das Backend. Der Veredelungskern kümmert sich um Texterkennung und Bildaufbereitung; Rechnungs- und Empfängerabläufe, die lesende Dokumentansicht und das lesende Archiv (in Arbeit) sind Zusätze darüber (Grenze siehe `PRODUCT.md`). Automatische Klassifizierung per Regel, Regeln und Berechtigungen bleiben bei Paperless; Tags, Korrespondenten und Dokumenttypen bleiben vorerst dort, ihre Pflege ist mit `metadaten-pflege` (geplant) vorgesehen.
+**Kernprinzip:** Lector schiebt sich als Veredelungsschritt **vor** Paperless, ersetzt es nicht. Lector ist die einzige Oberfläche im Alltag, Paperless das Backend. Der Veredelungskern kümmert sich um Texterkennung und Bildaufbereitung; Rechnungs- und Empfängerabläufe, die lesende Dokumentansicht und das lesende Archiv sind Zusätze darüber (Grenze siehe `PRODUCT.md`). Automatische Klassifizierung per Regel, Regeln und Berechtigungen bleiben bei Paperless; Tags, Korrespondenten und Dokumenttypen bleiben vorerst dort, ihre Pflege ist mit `metadaten-pflege` (geplant) vorgesehen.
 
 ## Tech-Stack
 
