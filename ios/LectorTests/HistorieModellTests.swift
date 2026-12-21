@@ -9,6 +9,7 @@ struct HistorieModellTests {
         let modell: HistorieModell
         let transport: TransportAttrappe
         let quelle: StromQuelleAttrappe
+        let zentrale: LiveZentrale
     }
 
     private func aufbau(
@@ -18,7 +19,8 @@ struct HistorieModellTests {
         let quelle = StromQuelleAttrappe(verbindungen)
         let pausen = PausenProtokoll()
         let strom = EreignisStrom(client: client, quelle: quelle, pause: pausen.pause)
-        return Aufbau(modell: HistorieModell(client: client, strom: strom), transport: transport, quelle: quelle)
+        let zentrale = LiveZentrale(strom: strom)
+        return Aufbau(modell: HistorieModell(client: client, live: zentrale), transport: transport, quelle: quelle, zentrale: zentrale)
     }
 
     private func abfrage(_ anfrage: URLRequest) -> [String: String] {
@@ -109,7 +111,8 @@ struct HistorieModellTests {
         let client = APIClient(
             konfiguration: konfiguration, transport: TransportOhneNetz(),
             sitzung: AuthSession(konfiguration: konfiguration, transport: TransportOhneNetz(), tokenStore: SpeicherTokenStore("k1")))
-        let modell = HistorieModell(client: client, strom: EreignisStrom(client: client, quelle: StromQuelleAttrappe([])))
+        let modell = HistorieModell(
+            client: client, live: LiveZentrale(strom: EreignisStrom(client: client, quelle: StromQuelleAttrappe([]))))
         await modell.laden()
         #expect(modell.ladezustand == .fehler("Keine Verbindung zum Lector-Dienst. Bitte prüfe das Netz und versuche es erneut."))
         #expect(modell.dokumente.isEmpty)
@@ -226,10 +229,14 @@ struct HistorieModellTests {
         }
         await a.modell.laden()
         let aufgabe = Task { await a.modell.liveBetreiben() }
+        // Erst abonnieren, dann die Verbindung öffnen (so macht es auch `vordergrund()`).
+        #expect(await Hilfen.warten { a.zentrale.abonnentenAnzahl == 1 })
+        a.zentrale.starten()
         // Nachladen (Detail) und danach nach dem Wiederaufbau die vollständige Liste.
         #expect(await Hilfen.warten { await a.transport.anzahl(pfad: "/api/v1/documents/2") == 1 })
         #expect(await Hilfen.warten { await a.transport.anzahl(pfad: "/api/v1/documents") == 2 })
         aufgabe.cancel()
+        a.zentrale.stoppen()
         // Die Liste kommt im Wiederaufbau mit dem Stand des Dienstes (hier „processing“).
         #expect(a.modell.dokumente.first?.zustand == .processing)
     }
@@ -240,6 +247,7 @@ struct HistorieModellTests {
             Hilfen.liste([Hilfen.dokument(1)], zaehler: Hilfen.zaehler(done: 1))
         }
         a.modell.vordergrund()
+        a.zentrale.starten()
         #expect(a.modell.liveAktiv)
         #expect(await Hilfen.warten { a.quelle.oeffnungen == 1 })
         #expect(a.modell.ladezustand == .geladen)
@@ -247,13 +255,17 @@ struct HistorieModellTests {
         #expect(ladungen == 1)
 
         a.modell.hintergrund()
+        a.zentrale.stoppen()
         #expect(!a.modell.liveAktiv)
         #expect(await Hilfen.warten { a.quelle.abgebaut == 1 })
+        #expect(await Hilfen.warten { a.zentrale.abonnentenAnzahl == 0 })
 
         a.modell.vordergrund()
+        a.zentrale.starten()
         #expect(await Hilfen.warten { a.quelle.oeffnungen == 2 })
         #expect(await a.transport.anzahl(pfad: "/api/v1/documents") == 2)
         a.modell.hintergrund()
+        a.zentrale.stoppen()
         #expect(await Hilfen.warten { a.quelle.abgebaut == 2 })
     }
 

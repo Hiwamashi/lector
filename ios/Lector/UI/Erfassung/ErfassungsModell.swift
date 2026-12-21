@@ -134,7 +134,7 @@ final class ErfassungsModell: Identifiable {
             zustand = .fehlgeschlagen("Bitte neu anmelden.")
         } catch APIFehler.keinNetz {
             zustand = .fehlgeschlagen("Keine Verbindung zu Lector.")
-        } catch APIFehler.server(_, _, let meldung) {
+        } catch APIFehler.server(_, _, let meldung, _) {
             zustand = .fehlgeschlagen(meldung ?? "Der Dienst hat die Datei nicht angenommen.")
         } catch is CancellationError {
             zustand = .fehlgeschlagen("Abgebrochen.")

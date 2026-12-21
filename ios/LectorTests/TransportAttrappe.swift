@@ -6,6 +6,8 @@ import Synchronization
 struct AttrappenAntwort: Sendable {
     let status: Int
     let rumpf: Data
+    /// Kopfzeilen der Antwort (z. B. `Content-Disposition` bei Dateien).
+    var kopfzeilen: [String: String] = [:]
 
     static func json(_ status: Int, _ text: String) -> AttrappenAntwort {
         AttrappenAntwort(status: status, rumpf: Data(text.utf8))
@@ -38,7 +40,7 @@ actor TransportAttrappe: Transport {
         anfragen.append(request)
         let antwort = try await antworter(request)
         let http = HTTPURLResponse(
-            url: request.url!, statusCode: antwort.status, httpVersion: "HTTP/1.1", headerFields: nil)!
+            url: request.url!, statusCode: antwort.status, httpVersion: "HTTP/1.1", headerFields: antwort.kopfzeilen)!
         return (antwort.rumpf, http)
     }
 

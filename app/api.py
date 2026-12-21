@@ -190,6 +190,9 @@ class DocumentOut(BaseModel):
     created_at: UtcTime | None
     started_at: UtcTime | None
     finished_at: UtcTime | None
+    # Paperless-Bezug (Change ios-alltag D9): Werte des Vorgangs, keine Abfrage bei Paperless.
+    paperless_id: int | None
+    paperless_link: str | None
 
     @classmethod
     def from_document(cls, doc: Document, mask: Callable) -> DocumentOut:
@@ -207,6 +210,8 @@ class DocumentOut(BaseModel):
             created_at=doc.created_at,
             started_at=doc.started_at,
             finished_at=doc.finished_at,
+            paperless_id=doc.paperless_id,
+            paperless_link=str(doc.paperless_link.value) if doc.paperless_link else None,
         )
 
 

@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Listenmodell der Historie: Zähler je Zustand, Vorgänge (neueste zuerst), Filter, Nachladen
-/// in Seiten und Live-Aktualisierung über den Ereignisstrom (D11).
+/// in Seiten und Live-Aktualisierung über die `LiveZentrale` (D11, `ios-alltag` D7).
 ///
 /// Die Zähler kommen vom Dienst und gelten immer für den ganzen Bestand, nie für die Filter.
 /// Eine Änderung am Filter lädt die Liste neu; Antworten veralteter Anfragen werden verworfen.
@@ -38,7 +38,7 @@ final class HistorieModell {
     private(set) var versionen: [Int: Int] = [:]
 
     private let client: APIClient
-    private let strom: EreignisStrom
+    private let live: LiveZentrale
     private var generation = 0
     /// Stelle der Liste auf dem Dienst, ab der die nächste Seite beginnt.
     private var naechsterOffset = 0
@@ -49,9 +49,14 @@ final class HistorieModell {
     /// Während einer Ladung gemeldete Vorgänge; nach dem Setzen der Antwort gezielt neu geholt.
     private var vorgemerkt: Set<Int> = []
 
-    init(client: APIClient, strom: EreignisStrom) {
+    init(client: APIClient, live: LiveZentrale) {
         self.client = client
-        self.strom = strom
+        self.live = live
+    }
+
+    /// Die Meldungen, die die Historie braucht: Vorgänge und der Wiederaufbau.
+    private func abonnieren() -> AsyncStream<StromMeldung> {
+        live.abonnieren([.dokument, .wiederaufgebaut])
     }
 
     var filterAktiv: Bool { statusFilter != nil || !suche.isEmpty || zeitraum != .alle }
@@ -192,11 +197,14 @@ final class HistorieModell {
     // MARK: - Live
 
     /// Beginnt die Live-Aktualisierung (App im Vordergrund). Lädt vorher den Stand, damit nichts
-    /// aus der Zeit im Hintergrund fehlt. Ohne Wirkung, wenn sie schon läuft.
+    /// aus der Zeit im Hintergrund fehlt; abonniert aber schon vor dem Laden, damit keine Meldung
+    /// aus der Ladezeit fehlt. Die Verbindung selbst öffnet die `LiveZentrale` (`HauptAnsicht`).
+    /// Ohne Wirkung, wenn sie schon läuft.
     func vordergrund() {
         guard liveAufgabe == nil else { return }
         liveAktiv = true
         let schonGeladen = ladezustand == .geladen
+        let meldungen = abonnieren()
         liveAufgabe = Task { [weak self] in
             guard let self else { return }
             if schonGeladen {
@@ -204,11 +212,11 @@ final class HistorieModell {
             } else {
                 await laden()
             }
-            await liveBetreiben()
+            await verarbeiten(meldungen)
         }
     }
 
-    /// Beendet die Live-Aktualisierung (App im Hintergrund); die Verbindung wird geschlossen.
+    /// Beendet die Live-Aktualisierung dieser Liste (App im Hintergrund); die `LiveZentrale` schließt die Verbindung.
     func hintergrund() {
         liveAufgabe?.cancel()
         liveAufgabe = nil
@@ -217,12 +225,18 @@ final class HistorieModell {
 
     /// Verarbeitet die Meldungen des Stroms, bis die Aufgabe abgebrochen wird oder der Strom endet.
     func liveBetreiben() async {
-        for await meldung in strom.meldungen() {
+        await verarbeiten(abonnieren())
+    }
+
+    private func verarbeiten(_ meldungen: AsyncStream<StromMeldung>) async {
+        for await meldung in meldungen {
             switch meldung {
             case .dokument(let id):
                 await nachladen(id)
             case .wiederaufgebaut:
                 await laden(umfang: .behalten, still: true)
+            case .paperless, .rechnung, .empfaenger:
+                break
             }
         }
     }

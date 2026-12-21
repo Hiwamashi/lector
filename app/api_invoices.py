@@ -8,13 +8,15 @@ die Bereichs-Abhängigkeiten (`require_invoices`, `require_sevdesk`) aus `api.py
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
+from . import invoice_overview
 from .api import (
     MAX_ID,
+    MAX_LIMIT,
     ApiError,
     UtcTime,
     feature_flags,
@@ -100,6 +102,7 @@ class InvoiceListOut(BaseModel):
     invoices: list[InvoiceOut]
     # Obergrenze der Liste; `truncated` ist wahr, wenn sie gegriffen hat (es gibt dann mehr).
     limit: int
+    offset: int
     truncated: bool
 
 
@@ -304,12 +307,19 @@ async def list_invoices(
     open: bool = False,
     sort: str | None = None,
     dir: str | None = None,
+    limit: Annotated[int | None, Query()] = None,
+    offset: Annotated[int, Query()] = 0,
 ) -> InvoiceListOut:
     """Rechnungsliste mit Suchtext, Sortierung (`date`, `title`, `correspondent`, `amount`,
     `giro`, `sevdesk`, `paid`; `dir` = `asc`|`desc`) und dem Filter `open` (nicht
     überwiesen, als SQL-Bedingung vor der Obergrenze). Treffer, Reihenfolge und Obergrenze
     (`limit`, `truncated`) kommen aus `overview_context` wie in der
-    Web-Übersicht."""
+    Web-Übersicht. `limit` wird auf 1 bis 200 begrenzt (Standard 200, nicht abgelehnt),
+    `offset` auf Werte ab 0; die Antwort nennt die verwendeten Werte, `truncated` ist
+    genau dann wahr, wenn weitere Rechnungen folgen."""
+    limit = invoice_overview.UNFILTERED_LIMIT if limit is None else limit
+    limit = max(1, min(limit, MAX_LIMIT))
+    offset = max(0, min(offset, MAX_ID))
     ctx = overview_context(
         _repo(request),
         request.app.state.settings,
@@ -323,11 +333,14 @@ async def list_invoices(
         sort=sort,
         dir=dir,
         paid=False if open else None,
+        limit=limit,
+        offset=offset,
     )
     with_sevdesk = feature_flags(request)["sevdesk"]
     return InvoiceListOut(
         invoices=[InvoiceOut(**_base_fields(r, with_sevdesk)) for r in ctx["rows"]],
         limit=ctx["limit"],
+        offset=ctx["offset"],
         truncated=ctx["truncated"],
     )
 

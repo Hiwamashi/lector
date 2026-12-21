@@ -38,7 +38,7 @@ struct EreignisStromTests {
 
     // MARK: Zeilen
 
-    @Test("Zeilenleser: Vorgang, Keepalive und fremde Präfixe")
+    @Test("Zeilenleser: Vorgang, Paperless, Rechnung, Empfänger, Keepalive und fremde Präfixe")
     func zeilen() {
         func lesen(_ text: String) -> [ZeilenLeser.Zeile] {
             var leser = ZeilenLeser()
@@ -46,22 +46,25 @@ struct EreignisStromTests {
         }
         #expect(lesen("data: doc:42\n\n") == [.dokument(42), .ignoriert])
         #expect(lesen(": keepalive\n\n") == [.kommentar, .ignoriert])
-        #expect(lesen("data: inv:7\n") == [.ignoriert])
-        #expect(lesen("data: rec:3\n") == [.ignoriert])
+        #expect(lesen("data: inv:7\n") == [.rechnung(7)])
+        #expect(lesen("data: rec:3\n") == [.empfaenger(3)])
+        #expect(lesen("data: pl:1234\n") == [.paperless(1234)])
+        #expect(lesen("data: pl:abc\n") == [.ignoriert])
+        #expect(lesen("data: inv:\n") == [.ignoriert])
         #expect(lesen("data: batch:recipient\n") == [.ignoriert])
         #expect(lesen("data: doc:abc\n") == [.ignoriert])
         #expect(lesen("data:doc:5\r\n") == [.dokument(5)])
         #expect(lesen("data: doc:6\r\n\r\n") == [.dokument(6), .ignoriert])
     }
 
-    @Test("Ereignis, Keepalive und fremde Präfixe: nur Vorgänge werden gemeldet")
+    @Test("Ereignis, Keepalive und fremde Präfixe: alles außer batch: wird gemeldet")
     func ereignisUndKeepalive() async {
         let (strom, quelle, _, _, _) = strom([
             StromVerbindung(pakete: [": connected\n\n", "data: doc:7\n\n", ": keepalive\n\n", "data: inv:9\n\n",
-                                     "data: batch:recipient\n\n", "data: doc:8\n\n"]),
+                                     "data: batch:recipient\n\n", "data: pl:5\n\n", "data: rec:3\n\n", "data: doc:8\n\n"]),
         ])
-        let meldungen = await lesen(strom, 2)
-        #expect(meldungen == [.dokument(7), .dokument(8)])
+        let meldungen = await lesen(strom, 5)
+        #expect(meldungen == [.dokument(7), .rechnung(9), .paperless(5), .empfaenger(3), .dokument(8)])
         #expect(quelle.oeffnungen == 1)
         let anfrage = quelle.anfragen.first
         #expect(anfrage?.url?.path == "/events")

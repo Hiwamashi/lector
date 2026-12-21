@@ -98,6 +98,10 @@ struct DokumentDTO: Decodable, Equatable, Sendable, Identifiable {
     let createdAt: Date?
     let startedAt: Date?
     let finishedAt: Date?
+    /// Paperless-Kennung und Stand der Verknüpfung (`linked`, `linked_by_name`, …). Neu mit
+    /// `ios-alltag`; fehlt bei älteren Diensten, daher optional.
+    let paperlessId: Int?
+    let paperlessLink: String?
 
     var zustand: DokumentZustand? { DokumentZustand(rawValue: status) }
 }

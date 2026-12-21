@@ -89,7 +89,7 @@ enum HistorieFehler {
         case APIFehler.keinNetz: "Keine Verbindung zum Lector-Dienst. Bitte prüfe das Netz und versuche es erneut."
         case APIFehler.keineServeradresse: "Es ist noch keine Serveradresse eingerichtet."
         case APIFehler.ungueltigeAntwort: "Der Dienst hat unerwartet geantwortet. Bitte versuche es später erneut."
-        case APIFehler.server(_, _, let meldung?) where !meldung.isEmpty: meldung
+        case APIFehler.server(_, _, let meldung?, _) where !meldung.isEmpty: meldung
         default: "Der Dienst meldet einen Fehler. Bitte versuche es später erneut."
         }
     }

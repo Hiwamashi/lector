@@ -208,6 +208,8 @@ def overview_context(
     dir: str | None,
     doc: int | None = None,
     paid: bool | None = None,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> dict:
     """Gemeinsamer Kontext von Seite und Fragment der Export-Übersicht.
 
@@ -220,6 +222,10 @@ def overview_context(
     rufen sie mit denselben Parametern auf, damit Filter und Sortierung gleich bleiben.
     `paid` (nur die App-Schnittstelle) filtert nach „überwiesen“ als SQL-Bedingung vor der
     Obergrenze; das Web ruft ohne ihn auf. `limit` und `truncated` melden die Obergrenze.
+    `limit` und `offset` (nur die App-Schnittstelle, Change ios-alltag D8) blättern: Mit
+    `limit` lädt die Funktion `limit + 1` Zeilen ab `offset` und schneidet die letzte ab,
+    `truncated` ist dann genau wahr, wenn weitere folgen. Ohne `limit` bleibt es bei der
+    festen Obergrenze des Webs.
     """
     status_enum, search = invoice_filters(sevdesk, q)
     sort_key, descending = invoice_sort(sort, dir)
@@ -241,16 +247,22 @@ def overview_context(
         elif sql_status != SevdeskStatus.REVIEW:
             empty = True
     items = []
-    limit = FILTERED_LIMIT if filters.needs_python else UNFILTERED_LIMIT
+    paged = limit is not None
+    if limit is None:
+        limit = FILTERED_LIMIT if filters.needs_python else UNFILTERED_LIMIT
     if not empty:
         items = repo.list_invoices(
             sevdesk_status=sql_status,
             search=search,
             sort=sort_key,
             descending=descending,
-            limit=limit,
+            limit=limit + 1 if paged else limit,
+            offset=offset,
             paid=paid,
         )
+    # Mit Blättern ist `truncated` exakt (eine Zeile mehr geladen); sonst gilt die Obergrenze.
+    truncated = len(items) > limit if paged else len(items) >= limit
+    items = items[:limit]
     option = sync.recipient_option_available(settings.sevdesk_context_label)
     overview = build_rows(
         repo,
@@ -281,7 +293,8 @@ def overview_context(
         "rows": rows,
         "limit": limit,
         # Die Obergrenze hat gegriffen: es kann weitere Treffer geben.
-        "truncated": len(items) >= limit,
+        "truncated": truncated,
+        "offset": offset,
         "filters": params,
         "filter_query": filter_query,
         "page_query": page_query,

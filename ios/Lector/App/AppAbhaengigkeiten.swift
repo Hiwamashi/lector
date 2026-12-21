@@ -23,7 +23,9 @@ final class AppAbhaengigkeiten {
         konfiguration = startart.attrappe || startart.gehostetterTest
             ? ServerKonfiguration(suite: UITestStart.suite(fuer: startart)) : ServerKonfiguration()
         UITestStart.vorbereiten(startart, konfiguration: konfiguration)
-        let dienst = UITestDienst(live: startart.live, uploadFehler: startart.uploadFehler, uploadAbgelehnt: startart.uploadAbgelehnt)
+        let dienst = UITestDienst(
+            live: startart.live, uploadFehler: startart.uploadFehler, uploadAbgelehnt: startart.uploadAbgelehnt,
+            bereiche: startart.bereiche)
         transport = startart.attrappe ? UITestTransport(authModus: startart.authModus, dienst: dienst) : URLSessionTransport()
         quelle = startart.attrappe ? UITestEreignisQuelle(dienst: dienst) : URLSessionEreignisQuelle()
         web = startart.attrappe ? UITestWebAnmeldung(abbruch: startart.webAbbruch) : SystemWebAnmeldung()
@@ -69,6 +71,9 @@ struct Startart: Sendable {
     var uploadAbgelehnt = false
     /// Das Anmeldefenster der Attrappe wird von der Person geschlossen (Abbruch).
     var webAbbruch = false
+    /// Bereiche, die die Funktionsauskunft der Attrappe anbietet (Schlüssel von `/api/v1/features`);
+    /// leer = keiner (nur der Eingang).
+    var bereiche: Set<String> = []
     /// Zugangsmodus der Attrappe.
     var authModus: AuthModus = .oidc
     /// Gehosteter Unit-Test: flüchtiger Speicher, keine Prüfung beim Start.

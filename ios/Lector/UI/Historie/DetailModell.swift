@@ -80,7 +80,7 @@ final class DetailModell {
             dokument = antwort.document
             await aktualisiert(antwort.document)
             await laden()
-        } catch APIFehler.server(_, .nichtAngehalten, _) {
+        } catch APIFehler.server(_, .nichtAngehalten, _, _) {
             hinweis = "Der Vorgang ist nicht mehr angehalten. Er wurde inzwischen anderweitig entschieden."
             await laden()
         } catch {
