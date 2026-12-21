@@ -1253,6 +1253,30 @@ Change: `openspec/changes/app-schnittstelle-alltag/`. Doku: `feature-documentati
 
 Offen und bewusst nicht entschieden:
 
-- Die Rechnungsliste hat kein Paging: Bei mehr als 200 Treffern meldet sie `truncated`. Im Bestand sind über 200 Rechnungen nicht als überwiesen markiert, die App sieht mit „offen“ daher nur die neuesten 200. Paging oder ein engerer Filter ist ein Kandidat für `ios-alltag`.
+- Die Rechnungsliste hat kein Paging: Bei mehr als 200 Treffern meldet sie `truncated`. Im Bestand sind über 200 Rechnungen nicht als überwiesen markiert, die App sieht mit „offen“ daher nur die neuesten 200. Paging oder ein engerer Filter ist im Change `ios-alltag` erledigt: Die Rechnungsliste blättert mit `limit` und `offset`.
 - `error_message` und `review_reason` im Rechnungsdetail gehen unmaskiert hinaus, wie im Web für denselben angemeldeten Nutzer (entschieden 2026-12-21).
 - Empfänger-Änderungen melden sich weiter mit `rec:<id>` (Paperless-ID); `pl:<id>` kommt von Metadaten, Notizen und Löschen.
+
+## Zusatz-Feature: iOS im Alltag (ios-alltag) — umgesetzt, Rollout ausstehend
+
+Die iOS-App bekommt die Alltagsbereiche: Reiter Archiv, Rechnungen und Empfänger (je nach Funktionsauskunft des Dienstes), Dokumentansicht mit Bearbeiten (Konfliktschutz), Notizen und Löschen, Rechnungen mit GiroCode und „überwiesen“, SevDesk-Export und Belegabgleich, Empfänger mit KI-Vorschlag, der Sprung vom Vorgang zum Paperless-Dokument und die Live-Aktualisierung über eine einzige Verbindung. Change: `openspec/changes/ios-alltag/`. Doku: `feature-documentation/ios-app/` (`bereiche.md`, `archiv-und-pflege.md`, `rechnungen-und-sevdesk.md`, `empfaenger-und-vorgang.md`).
+
+| Gruppe | Inhalt | Status |
+|---|---|---|
+| 1 | Server: `limit` und `offset` für `/api/v1/invoices`, Paperless-Bezug im Vorgang (`paperless_id`, `paperless_link`), `app-schnittstelle.md` | ✅ |
+| 2 | App-Grundlagen: Fehler mit `details`, DTOs und Aufrufe, `AlltagsFehler`, `BereichsModell`, `LiveZentrale`, Reiter in `HauptAnsicht`, `DateiBetrachter` | ✅ |
+| 3 | Archiv und Dokument: Liste, Dokumentansicht, Bearbeiten mit Konfliktschutz, Notizen, Löschen | ✅ |
+| 4 | Rechnungen und SevDesk: Liste mit Blättern, GiroCode, Zahldaten, „überwiesen“, Export, Belegabgleich | ✅ |
+| 5 | Empfänger und Vorgang: Empfängerliste mit KI-Vorschlag, Vorgangsdetail mit Paperless-Bezug und Original | ✅ |
+| 6.1 | Dokumentation: Seiten unter `feature-documentation/ios-app/`, `ios/README.md`, dieser Abschnitt | ✅ |
+| 6.2 | Vollständiger Prüflauf: Unit-Tests, UI-Tests, Release-Build ohne Warnungen, `uv run pytest`, `uv run ruff check` | offen |
+| 6.3 | Rollout Server: PR, Merge nach Freigabe, Deploy über Komodo, Stichprobe der neuen Parameter | offen |
+| 6.4 | TestFlight: Build-Nummer erhöhen, Archiv, Upload nach Freigabe, Geräteabnahme (`abnahme.md` um die Alltag-Bereiche ergänzen) | offen |
+
+Testzahlen: (folgt nach 6.2)
+
+Hinweise:
+
+- Das Blättern der Rechnungsliste erledigt den Punkt „Kandidat für `ios-alltag`“ aus `app-schnittstelle-alltag` (Gruppen 1 und 4.1).
+- Die Server-Ergänzungen sind additiv. Alte App-Versionen laufen weiter (`design.md`, Migrationsplan).
+- Nicht Teil dieses Changes (`proposal.md`): Sammelaktionen aus der Web-Übersicht, Korrespondenten zusammenführen (`korrespondenten-zusammenfuehren`), Zwischenspeicher ohne Netz, eigenes iPad-Layout.

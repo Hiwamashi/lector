@@ -93,7 +93,7 @@ data: doc:123
 data: batch:999
 ```
 
-Die App **parst nur Events mit Präfix `doc:`** und extrahiert die Dokument-ID. Andere Präfixe (`batch:`, `inv:`, `rec:`) werden ignoriert (diese dienen der Paperless-Integration und sind für die iOS-App nicht relevant).
+Die App wertet die Präfixe `doc:`, `pl:`, `inv:` und `rec:` aus und extrahiert die Kennung; `batch:` wird ignoriert. Seit `ios-alltag` gehört der Strom der `LiveZentrale` (`ios/Lector/Live/LiveZentrale.swift`), die die Meldungen an alle Ansichten verteilt; siehe [bereiche.md](bereiche.md).
 
 Das `keepalive`-Event (nur ein `:`) wird ebenfalls ignoriert, dient aber dem Server, um die Verbindung am Leben zu halten.
 
