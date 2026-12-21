@@ -384,3 +384,12 @@ def test_navigation_shows_eingang_and_archiv_only_with_paperless(client, monkeyp
     monkeypatch.setattr(PaperlessSync, "view_enabled", property(lambda self: False))
     nav_off = re.search(r'<nav class="topnav">.*?</nav>', c.get("/").text, re.S).group(0)
     assert ">Eingang</a>" in nav_off and "Archiv" not in nav_off
+
+
+def test_fragment_carries_count_for_the_counter(client, monkeypatch):
+    """Nach Löschen oder Bearbeiten lädt app.js nur die Zeilen nach; der Zähler darüber liest
+    die Trefferzahl aus dem Fragment (metadaten-pflege, Abnahme)."""
+    c, _ = client
+    _stub_archive(monkeypatch, count=5)
+    assert "<!-- archive-count:5 -->" in c.get("/fragment/archiv").text
+    assert 'id="archive-count"' in c.get("/archiv").text

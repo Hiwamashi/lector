@@ -253,6 +253,16 @@
 
   // ohnePanel: nach einer Aktion in der Seitenleiste ist deren Inhalt schon frisch — nur
   // die Liste muss nachziehen.
+  // Archiv: Der Zähler über der Tabelle steht außerhalb des Zeilen-Fragments; das Fragment
+  // trägt die Trefferzahl als Kommentar mit (partials/archive_rows.html).
+  function aktualisiereZaehler(html) {
+    var m = /<!-- archive-count:(\d+) -->/.exec(html);
+    var z = document.getElementById("archive-count");
+    if (!m || !z) return;
+    var n = parseInt(m[1], 10);
+    z.textContent = n + (n === 1 ? " Dokument" : " Dokumente");
+  }
+
   function refreshFragment(ohnePanel) {
     if (umgeleitet) return Promise.resolve();  // Seite wird gerade verlassen
     var mine = ++cycle;
@@ -267,7 +277,7 @@
       jobs.push(loadFragment(
         tabellenUrl,
         { headers: { "X-Requested-With": "fetch" } },
-        function (html) { if (body) { applyRows(body, html); markiereAktuelle(); } },
+        function (html) { if (body) { applyRows(body, html); markiereAktuelle(); } aktualisiereZaehler(html); },
         mine
       ));
     }
