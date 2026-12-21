@@ -512,6 +512,22 @@ h2 { font-size: 1rem; line-height: 1.4; margin: 1.5rem 0 0.6rem; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .tag { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.78rem;
   background: var(--bg); color: var(--ink-soft); border: 1px solid var(--border); }
+/* Auswahllisten mit langen Namen dürfen die Filterzeile nicht sprengen. Der Titel bekommt den
+   meisten Platz, die Tags-Spalte ist begrenzt (sonst bricht ein langer Titel mehrfach um). */
+.archive-filters select { min-width: 0; max-width: min(100%, 18rem); }
+.archive-filters input[type="search"] { flex: 2 1 16rem; }
+.history.history--archive .filename { min-width: 16rem; width: 35%; hyphens: auto; }
+.history--archive .col-tags { min-width: 11rem; max-width: 18rem; }
+.history--archive .tag { white-space: nowrap; }
+.history--archive td:last-child { white-space: nowrap; }
+@media (max-width: 720px) {
+  .archive-filters input[type="search"], .archive-filters select { flex: 1 1 100%; max-width: 100%; }
+  .archive-filters .date-filter { flex: 1 1 calc(50% - 0.25rem); }
+  .archive-filters .date-filter input { flex: 1; width: 100%; }
+  /* Auf Handybreite nur Datum, Titel und Herkunft; die übrigen Angaben zeigt die Ansicht. */
+  .history--archive .col-secondary { display: none; }
+  .history.history--archive .filename { min-width: 0; width: auto; }
+}
 
 @media (max-width: 720px) {
   .topbar { padding: 0.75rem 1rem; gap: 0.4rem 1rem; }
