@@ -1,0 +1,110 @@
+{# Bearbeiten-Formular der Kernfelder (Change metadaten-pflege, Design D1–D4).
+   Erwartet `edit` (EditView) und `view`; optional `edit_status` und `edit_message` nach einem
+   Fehler beim Speichern. Alle Werte beim Öffnen laufen als orig_* mit, die Konfliktprüfung
+   über `modified`. Ohne JavaScript bleibt alles bedienbar: Tag-Liste vollständig, neue Namen
+   über die Bestätigung (neu_bestaetigt). Custom Fields gibt es hier nicht (bleiben lesend). #}
+{% set f = edit.form %}
+{% set o = edit.orig %}
+{% macro hinweise(name) %}
+  {% if edit.errors.get(name) %}<p class="field-error" id="err-{{ name }}" role="alert">{{ edit.errors[name] }}</p>{% endif %}
+  {% if name in edit.conflict %}<p class="field-conflict">in Paperless jetzt: {{ edit.conflict[name] or "—" }}</p>{% endif %}
+{% endmacro %}
+{% macro beschreibt(name) %}{% if edit.errors.get(name) %} aria-invalid="true" aria-describedby="err-{{ name }}"{% endif %}{% endmacro %}
+
+{% if edit_status == 409 or edit.conflict %}
+<div class="notice notice--blocked" id="edit-conflict" role="alert">
+  <p class="notice-text"><strong>Das Dokument wurde in Paperless inzwischen geändert.</strong>
+    {{ edit_message or "" }} Ihre Eingaben stehen noch im Formular; was Paperless jetzt hat, steht je Feld
+    darunter. Felder, die Sie nicht geändert haben, zeigen schon den neuen Stand; Speichern
+    überschreibt die markierten Felder.</p>
+</div>
+{% elif edit_message and not edit.errors and not edit.needs_confirm_new %}
+<p class="alert" role="alert">{{ edit_message }}</p>
+{% endif %}
+{% if edit.errors.get("__all__") %}<p class="alert" role="alert">{{ edit.errors["__all__"] }}</p>{% endif %}
+
+<form method="post" data-panel-form class="edit-form" id="metadata-form" action="/paperless/{{ view.paperless_id }}/metadaten">
+  {% include "partials/back_field.html" %}
+  <input type="hidden" name="modified" value="{{ edit.modified or '' }}" />
+  <input type="hidden" name="orig_title" value="{{ o.title }}" />
+  <input type="hidden" name="orig_created" value="{{ o.created }}" />
+  <input type="hidden" name="orig_correspondent" value="{{ o.correspondent }}" />
+  <input type="hidden" name="orig_document_type" value="{{ o.document_type }}" />
+  <input type="hidden" name="orig_new_tags" value="{{ o.new_tags }}" />
+  <input type="hidden" name="orig_asn" value="{{ o.asn }}" />
+  {% for tid in o.tag_ids %}<input type="hidden" name="orig_tag" value="{{ tid }}" />{% endfor %}
+
+  <div class="field">
+    <label for="f-title">Titel</label>
+    <input type="text" id="f-title" name="title" value="{{ f.title }}"{{ beschreibt("title") }} />
+    {{ hinweise("title") }}
+  </div>
+
+  <div class="field">
+    <label for="f-created">Ausgestellt</label>
+    <input type="date" id="f-created" name="created" value="{{ f.created }}"{{ beschreibt("created") }} />
+    {{ hinweise("created") }}
+  </div>
+
+  <div class="field">
+    <label for="f-correspondent">Korrespondent</label>
+    <input type="text" id="f-correspondent" name="correspondent" value="{{ f.correspondent }}" list="dl-correspondents"
+           autocomplete="off" placeholder="— kein —" data-known="dl-correspondents" data-flag="flag-correspondent"{{ beschreibt("correspondent") }} />
+    <datalist id="dl-correspondents">{% for n in edit.correspondents %}<option value="{{ n }}"></option>{% endfor %}</datalist>
+    <span class="new-flag" id="flag-correspondent" role="status" hidden></span>
+    {{ hinweise("correspondent") }}
+  </div>
+
+  <div class="field">
+    <label for="f-document-type">Dokumenttyp</label>
+    <input type="text" id="f-document-type" name="document_type" value="{{ f.document_type }}" list="dl-document-types"
+           autocomplete="off" placeholder="— kein —" data-known="dl-document-types" data-flag="flag-document-type"{{ beschreibt("document_type") }} />
+    <datalist id="dl-document-types">{% for n in edit.document_types %}<option value="{{ n }}"></option>{% endfor %}</datalist>
+    <span class="new-flag" id="flag-document-type" role="status" hidden></span>
+    {{ hinweise("document_type") }}
+  </div>
+
+  <fieldset class="field tag-field">
+    <legend>Tags</legend>
+    <input type="search" class="js-only" data-tag-filter placeholder="Tags filtern" aria-label="Tags filtern" autocomplete="off" />
+    <ul class="tag-checks">
+      {% for tid, name in edit.tags %}
+      <li data-tag-name="{{ name | lower }}">
+        <label class="tag-check"><input type="checkbox" name="tag" value="{{ tid }}"{% if tid in f.tag_ids %} checked{% endif %} /> {{ name }}</label>
+      </li>
+      {% else %}
+      <li class="empty">Noch keine Tags in Paperless.</li>
+      {% endfor %}
+    </ul>
+    {{ hinweise("tags") }}
+  </fieldset>
+
+  <div class="field">
+    <label for="f-new-tags">Neue Tags</label>
+    <input type="text" id="f-new-tags" name="new_tags" value="{{ f.new_tags }}" autocomplete="off"
+           placeholder="kommagetrennt, werden neu angelegt" data-known="dl-tags" data-multi data-flag="flag-new-tags" />
+    <datalist id="dl-tags">{% for tid, name in edit.tags %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+    <span class="new-flag" id="flag-new-tags" role="status" hidden></span>
+  </div>
+
+  <div class="field">
+    <label for="f-asn">Archivnummer (ASN)</label>
+    <input type="text" id="f-asn" name="asn" value="{{ f.asn }}" inputmode="numeric" autocomplete="off"{{ beschreibt("asn") }} />
+    {{ hinweise("asn") }}
+  </div>
+
+  {% if edit.new_names %}
+  <div class="notice notice--info" id="new-names">
+    <p class="notice-text"><strong>Wird beim Speichern neu in Paperless angelegt:</strong></p>
+    <ul>{% for n in edit.new_names %}<li>{{ n }}</li>{% endfor %}</ul>
+    {% if edit.needs_confirm_new %}
+    <label class="tag-check"><input type="checkbox" name="neu_bestaetigt" value="1" /> Ja, neu anlegen (ohne automatische Zuordnung)</label>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="notice-actions">
+    <button type="submit">Speichern</button>
+    <a class="link" href="{{ own_url }}" data-panel-url="{{ own_frag }}">Abbrechen</a>
+  </div>
+</form>

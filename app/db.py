@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS documents (
     consumed_at       TEXT,
     paperless_id      INTEGER,
     paperless_link    TEXT,
-    paperless_checked_at TEXT
+    paperless_checked_at TEXT,
+    paperless_deleted_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status);
@@ -212,6 +213,9 @@ _MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("documents", "paperless_id", "INTEGER"),
     ("documents", "paperless_link", "TEXT"),
     ("documents", "paperless_checked_at", "TEXT"),
+    # Dokument in Paperless gelöscht (Change metadaten-pflege, D6). Der Vorgang bleibt, die
+    # Paperless-ID bleibt zur Nachvollziehbarkeit stehen.
+    ("documents", "paperless_deleted_at", "TEXT"),
     # Herkunft der Web-Sitzung (Change plattform-anmeldung, D6). Der Vorgabewert 'paperless' bleibt
     # für bestehende DBs; Sitzungen dieser Herkunft löscht der Start im Modus `oidc`. Das Programm
     # setzt die Herkunft immer ausdrücklich.

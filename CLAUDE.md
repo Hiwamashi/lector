@@ -18,14 +18,13 @@ bewusste Abweichungen vom PRD sind in `PROGRESS.md` begründet (u. a. UI-Stack, 
 Drehung der Seiten).
 
 **Prämisse (2026-12-20):** Im Alltag nutzt man nur noch Lector; Paperless ist das Backend. Der Bereich Archiv
-(lesende Suche über alle Paperless-Dokumente, Change `dokument-archiv`) ist im Einsatz. Das Bearbeiten von Metadaten
-folgt mit `metadaten-pflege` (geplant); bis dahin gilt die Grenze aus `PRODUCT.md`.
+(lesende Suche über alle Paperless-Dokumente, Change `dokument-archiv`) ist im Einsatz. Das Bearbeiten von Metadaten ist mit `metadaten-pflege` umgesetzt (Rollout ausstehend); die Grenze steht in `PRODUCT.md`.
 
 ## Was ist Lector?
 
 Lector ist ein lokaler Backend-Service (zusätzlicher Docker-Container im bestehenden Paperless-ngx-Compose-Stack). Er überwacht einen Eingangsordner, veredelt eingehende Dokumente (Bilder, PDF, TIFF) per Cloud-OCR (Google Document AI) zu durchsuchbaren „Sandwich"-PDFs und legt sie für den automatischen Import in Paperless-ngx ab. E-Rechnungen (XRechnung, ZUGFeRD/Factur-X) werden deterministisch erkannt und **unverändert** durchgereicht.
 
-**Kernprinzip:** Lector schiebt sich als Veredelungsschritt **vor** Paperless, ersetzt es nicht. Lector ist die einzige Oberfläche im Alltag, Paperless das Backend. Der Veredelungskern kümmert sich um Texterkennung und Bildaufbereitung; Rechnungs- und Empfängerabläufe, die lesende Dokumentansicht und das lesende Archiv sind Zusätze darüber (Grenze siehe `PRODUCT.md`). Automatische Klassifizierung per Regel, Regeln und Berechtigungen bleiben bei Paperless; Tags, Korrespondenten und Dokumenttypen bleiben vorerst dort, ihre Pflege ist mit `metadaten-pflege` (geplant) vorgesehen.
+**Kernprinzip:** Lector schiebt sich als Veredelungsschritt **vor** Paperless, ersetzt es nicht. Lector ist die einzige Oberfläche im Alltag, Paperless das Backend. Der Veredelungskern kümmert sich um Texterkennung und Bildaufbereitung; Rechnungs- und Empfängerabläufe, die lesende Dokumentansicht und das lesende Archiv sind Zusätze darüber (Grenze siehe `PRODUCT.md`). Automatische Klassifizierung per Regel, Regeln und Berechtigungen bleiben bei Paperless; Tags, Korrespondenten, Dokumenttypen, Archivnummer und Notizen pflegt Lector seit `metadaten-pflege` selbst (Rollout ausstehend).
 
 ## Tech-Stack
 
@@ -90,7 +89,7 @@ Vollständige Liste inkl. der Paperless-/SevDesk-Variablen: `.env.example` und
 - **Paperless muss `PAPERLESS_OCR_MODE: skip` setzen** (am `webserver`-Service), sonst überschreibt Tesseract den eingebetteten Document-AI-Textlayer.
 - **Ausgabe-Eigentümerschaft:** Ergebnis-PDFs nach `consume` mit UID/GID **1000** schreiben (geteilter Ordner mit Paperless).
 - **Anmeldung optional:** Standard `AUTH_MODE=none` (anmeldefrei, LAN-Betrieb). Produktiv läuft `AUTH_MODE=oidc` (Anmeldung über die KIT-Plattform, Authentik unter `login.krinke-it.cloud`, öffentlicher Betrieb hinter HTTPS-Proxy). Die frühere Anmeldung über Paperless (`AUTH_MODE=paperless`) ist entfernt; Paperless wird nur noch über das Dienst-Token `PAPERLESS_TOKEN` angesprochen. Siehe `feature-documentation/web-zugang.md` und `feature-documentation/plattform-anmeldung.md`.
-- **Explizit ausgeschlossen:** automatische Klassifizierung im Sinn von Dokumenttyp, Tags und Korrespondent (Regeln und Zuordnung bleiben Aufgabe von Paperless; das Korrigieren von Hand in Lector ist mit `metadaten-pflege` geplant) und eigenes Scannen.
+- **Explizit ausgeschlossen:** automatische Klassifizierung im Sinn von Dokumenttyp, Tags und Korrespondent (Regeln und Zuordnung bleiben Aufgabe von Paperless; das Bearbeiten von Hand in Lector ist mit `metadaten-pflege` umgesetzt, ohne automatische Zuordnung) und eigenes Scannen.
 - **Inhaltliche Auswertung nur für Lector-eigene Abläufe:** Zahldaten für den GiroCode, Empfänger-Vorschlag, Kontext-Einstufung „IT-Consulting“ und SevDesk-Abgleich (Paperless-Integration, standardmäßig aus).
 - **Externe Dienste:** Google Document AI (OCR, Kern); optional und nur wenn konfiguriert die SevDesk-API, die Anthropic-API (KI-Empfänger-Vorschlag) und die KIT-Plattform (Authentik, OIDC-Anmeldung bei `AUTH_MODE=oidc`). Weitere Cloud-Anbindungen nicht ohne ausdrückliche Entscheidung.
 - **Datei-Upload über Web-UI:** vorhanden, ohne Größenbegrenzung. Der Upload unterliegt dem Zugangsschutz der Oberfläche (bei `AUTH_MODE=oidc` ist Anmeldung erforderlich). Der Upload endet im Eingangsordner; von dort läuft der bestehende Watch-Folder-Weg.

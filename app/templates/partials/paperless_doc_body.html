@@ -3,7 +3,12 @@
    „überwiesen“ und SevDesk-Export. Alle Formulare tragen data-panel-form.
    `embedded` (gesetzt von partials/document_panel.html): Die Ansicht steckt in der
    kombinierten Vorgangsleiste. Dann entfallen die Leiste (panel_bar) und h1#panel-title —
-   beide gehören der umgebenden Leiste — und der Titel ist eine h2; alles andere bleibt. #}
+   beide gehören der umgebenden Leiste — und der Titel ist eine h2; alles andere bleibt.
+   Bearbeiten (metadaten-pflege): `edit` (EditView) ersetzt die Angaben durch das Formular;
+   Notizen und Löschen stehen in der lesenden Ansicht. Rückfragen kommen über `frage`
+   (`delete_ask`, `note_ask`), Fehlertexte der Notiz-Formulare über `note_error`. #}
+{% set own_url = ("/documents/" ~ back_doc) if back_doc else ("/paperless/" ~ view.paperless_id) %}
+{% set own_frag = ("/fragment/documents/" ~ back_doc) if back_doc else ("/fragment/paperless/" ~ view.paperless_id) %}
 {% if not embedded %}
 {% with page_url="/paperless/" ~ view.paperless_id %}{% include "partials/panel_bar.html" %}{% endwith %}
 {% endif %}
@@ -24,6 +29,25 @@
 
 {% if show_invoice %}{% include "partials/invoice_notices.html" %}{% endif %}
 
+{% if delete_error %}<p class="alert" role="alert">{{ delete_error }}</p>{% endif %}
+{% if delete_ask %}
+<div class="notice notice--blocked" id="delete-ask">
+  <p class="notice-text"><strong>„{{ delete_ask.title }}“ löschen?</strong>
+    Das Dokument wandert in den Papierkorb von Paperless und lässt sich dort wiederherstellen.</p>
+  {% if delete_ask.exported %}
+  <p class="notice-text">Die Rechnung ist bereits nach SevDesk exportiert. Der Beleg dort bleibt bestehen.</p>
+  {% endif %}
+  <div class="notice-actions">
+    <form method="post" data-panel-form action="/paperless/{{ view.paperless_id }}/loeschen">
+      {% include "partials/back_field.html" %}
+      <input type="hidden" name="bestaetigt" value="1" />
+      <button type="submit" class="button--danger">Dokument löschen</button>
+    </form>
+    <a class="link" href="{{ own_url }}" data-panel-url="{{ own_frag }}">Abbrechen</a>
+  </div>
+</div>
+{% endif %}
+
 <section class="doc-preview">
   <div class="doc-preview-head">
     <h2>Dokument</h2>
@@ -40,7 +64,20 @@
 </section>
 
 <section class="doc-meta">
-  <h2>Angaben aus Paperless</h2>
+  <div class="section-head">
+    <h2>Angaben aus Paperless</h2>
+    {% if not edit %}
+    <a class="link" id="edit-link" href="{{ own_url }}?edit=1" data-panel-url="{{ own_frag }}?edit=1">Bearbeiten</a>
+    {% endif %}
+  </div>
+  {% if edit %}
+  {% include "partials/paperless_edit_form.html" %}
+  <dl class="meta">
+    <dt>Hinzugefügt</dt><dd>{{ view.added | fmt_date }}</dd>
+    <dt>Seiten</dt><dd>{{ view.page_count if view.page_count else "—" }}</dd>
+    <dt>Paperless-ID</dt><dd>{{ view.paperless_id }}</dd>
+  </dl>
+  {% else %}
   <dl class="meta">
     <dt>Korrespondent</dt><dd>{{ view.correspondent or "—" }}</dd>
     <dt>Dokumenttyp</dt><dd>{{ view.document_type or "—" }}</dd>
@@ -54,6 +91,7 @@
       {% for tag in view.tags %}<span class="badge badge--tag">{{ tag }}</span> {% else %}—{% endfor %}
     </dd>
   </dl>
+  {% endif %}
 </section>
 
 <section class="doc-fields">
@@ -71,6 +109,19 @@
 
 <section class="doc-notes">
   <h2>Notizen</h2>
+  {% if note_ask %}
+  <div class="notice notice--blocked" id="note-delete-ask">
+    <p class="notice-text"><strong>Notiz löschen?</strong> „{{ note_ask.text }}“ wird in Paperless entfernt.</p>
+    <div class="notice-actions">
+      <form method="post" data-panel-form action="/paperless/{{ view.paperless_id }}/notizen/{{ note_ask.id }}/loeschen">
+        {% include "partials/back_field.html" %}
+        <input type="hidden" name="bestaetigt" value="1" />
+        <button type="submit" class="button--danger">Notiz löschen</button>
+      </form>
+      <a class="link" href="{{ own_url }}" data-panel-url="{{ own_frag }}">Abbrechen</a>
+    </div>
+  </div>
+  {% endif %}
   {% if view.notes %}
   <ol class="events">
     {% for n in view.notes %}
@@ -78,12 +129,27 @@
       <span class="event-time">{{ n.created | fmt_iso_dt }}</span>
       <span class="event-type">{{ n.author or "—" }}</span>
       <span class="event-msg">{{ n.text }}</span>
+      {% if n.id is not none %}
+      <form method="post" data-panel-form class="note-delete"
+            data-confirm="Diese Notiz wirklich löschen?"
+            action="/paperless/{{ view.paperless_id }}/notizen/{{ n.id }}/loeschen">
+        {% include "partials/back_field.html" %}
+        <button type="submit" class="link-button link-button--danger" aria-label="Notiz vom {{ n.created | fmt_iso_dt }} löschen">Löschen</button>
+      </form>
+      {% endif %}
     </li>
     {% endfor %}
   </ol>
   {% else %}
   <p class="empty">—</p>
   {% endif %}
+  <form method="post" data-panel-form class="note-form" action="/paperless/{{ view.paperless_id }}/notizen">
+    {% include "partials/back_field.html" %}
+    <label for="note-text" class="visually-hidden">Neue Notiz</label>
+    <textarea id="note-text" name="text" rows="2" placeholder="Neue Notiz …"{% if note_error %} aria-invalid="true" aria-describedby="note-error"{% endif %}>{{ note_text or "" }}</textarea>
+    {% if note_error %}<p class="field-error" id="note-error" role="alert">{{ note_error }}</p>{% endif %}
+    <button type="submit">Notiz hinzufügen</button>
+  </form>
 </section>
 
 {% if recipient_enabled and view.recipient_field_present %}
@@ -111,3 +177,14 @@
 {% endif %}
 
 {% if show_invoice %}{% include "partials/invoice_sections.html" %}{% endif %}
+
+{% if not edit %}
+<section class="doc-danger">
+  <form method="post" data-panel-form
+        data-confirm="„{{ view.title }}“ wirklich löschen? Das Dokument wandert in den Papierkorb von Paperless."
+        action="/paperless/{{ view.paperless_id }}/loeschen">
+    {% include "partials/back_field.html" %}
+    <button type="submit" class="button--danger">Dokument löschen</button>
+  </form>
+</section>
+{% endif %}

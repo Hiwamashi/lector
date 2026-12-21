@@ -12,6 +12,11 @@
 (function () {
   "use strict";
 
+  // Markiert die Seite als JavaScript-fähig: Bedienelemente mit .js-only erscheinen erst dann.
+  if (document.documentElement && document.documentElement.classList) {
+    document.documentElement.classList.add("js");
+  }
+
   // Schnellfilter (Chips) wirken sofort: ein Klick schickt das Filterformular ab. Ohne JS
   // bleibt der "Filtern"-Knopf der Weg — das Formular ist ein gewöhnliches GET-Formular.
   document.addEventListener("change", function (event) {
@@ -183,13 +188,25 @@
           // 401 ist KEIN Fehlerzustand fuer den Hinweis (siehe refreshFragment), sondern
           // fuehrt zur Anmeldung. Der Throw verhindert nur, dass apply() laeuft.
           if (r.status === 401) { zurAnmeldung(); throw new Error("401"); }
-          if (!r.ok) { var e = new Error(r.status); e.status = r.status; throw e; }
-          return r.text().then(function (html) { return { html: html, url: r.url }; });
+          var panelKopf = r.headers && r.headers.get ? r.headers.get("X-Lector-Panel") : null;
+          if (!r.ok) {
+            var e = new Error(r.status);
+            e.status = r.status;
+            // Fehlerstatus mit HTML fuer die Leiste (409/422 des Bearbeiten-Formulars): der
+            // Inhalt wird gezeigt statt eines Hinweises, die Eingaben bleiben darin stehen.
+            if (panelKopf === "form") {
+              return r.text().then(function (html) { e.html = html; throw e; });
+            }
+            throw e;
+          }
+          return r.text().then(function (html) {
+            return { html: html, url: r.url, geschlossen: panelKopf === "closed" };
+          });
         })
         // Inhalt nur einsetzen, solange dieser Zyklus der juengste ist: sonst schreibt eine
         // spaet eintreffende Antwort aelteren Inhalt ueber den bereits aktuelleren.
         .then(function (erg) {
-          if (mine === undefined || mine === cycle) apply(erg.html, erg.url);
+          if (mine === undefined || mine === cycle) apply(erg.html, erg.url, erg.geschlossen);
         }),
       abbruch,
       dauer
@@ -732,11 +749,80 @@
   document.addEventListener("input", eingabeInLeiste);
   document.addEventListener("change", eingabeInLeiste);
 
+  // Rueckfrage vor dem Loeschen (form[data-confirm]): bei "Abbrechen" passiert nichts, sonst
+  // geht bestaetigt=1 mit. Ohne JavaScript schickt das Formular ohne dieses Feld ab und der
+  // Server antwortet mit seiner Rueckfrage. Muss VOR dem Leisten-Handler registriert sein.
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target;
+    if (!form || !form.getAttribute || !form.hasAttribute("data-confirm")) return;
+    if (!window.confirm(form.getAttribute("data-confirm"))) {
+      ev.preventDefault();
+      return;
+    }
+    var feld = form.querySelector("input[name=bestaetigt]");
+    if (!feld) {
+      feld = document.createElement("input");
+      feld.setAttribute("type", "hidden");
+      feld.setAttribute("name", "bestaetigt");
+      form.appendChild(feld);
+    }
+    feld.setAttribute("value", "1");
+  });
+
+  // Tag-Filter im Bearbeiten-Formular: blendet nicht passende Tags aus; gesetzte Haken
+  // bleiben sichtbar, damit nichts Gewaehltes verschwindet. Ohne JS ist die Liste vollstaendig.
+  document.addEventListener("input", function (ev) {
+    var t = ev.target;
+    if (!t || !t.matches || !t.matches("[data-tag-filter]")) return;
+    var box = t.closest("fieldset");
+    if (!box) return;
+    var q = String(t.value || "").trim().toLowerCase();
+    var items = box.querySelectorAll("[data-tag-name]");
+    for (var i = 0; i < items.length; i++) {
+      var haken = items[i].querySelector("input[name=tag]");
+      var passt = !q || (haken && haken.checked) ||
+        String(items[i].getAttribute("data-tag-name")).indexOf(q) !== -1;
+      items[i].hidden = !passt;
+    }
+  });
+
+  // Kennzeichnet Namen, die es in Paperless noch nicht gibt (nicht in der Datalist), als "neu".
+  // Der Server legt sie beim Speichern an; hier sieht man es schon vorher. Mehrere Namen
+  // (data-multi, Komma) werden einzeln geprueft; Gross-/Kleinschreibung zaehlt nicht.
+  function markiereNeu(feld) {
+    var listeId = feld.getAttribute("data-known");
+    var flagId = feld.getAttribute("data-flag");
+    var liste = listeId ? document.getElementById(listeId) : null;
+    var flag = flagId ? document.getElementById(flagId) : null;
+    if (!liste || !flag) return;
+    var bekannt = {};
+    var optionen = liste.querySelectorAll("option");
+    for (var i = 0; i < optionen.length; i++) {
+      bekannt[String(optionen[i].getAttribute("value")).trim().toLowerCase()] = true;
+    }
+    var wert = String(feld.value || "");
+    var namen = feld.hasAttribute("data-multi") ? wert.split(",") : [wert];
+    var neu = [];
+    for (var j = 0; j < namen.length; j++) {
+      var name = namen[j].trim();
+      if (name && !bekannt[name.toLowerCase()]) neu.push(name);
+    }
+    flag.hidden = neu.length === 0;
+    flag.textContent = neu.length ? "neu: " + neu.join(", ") + " (wird angelegt)" : "";
+  }
+  function neuPruefen(ev) {
+    var t = ev.target;
+    if (t && t.matches && t.matches("input[data-known]")) markiereNeu(t);
+  }
+  document.addEventListener("input", neuPruefen);
+  document.addEventListener("change", neuPruefen);
+
   // Formulare der Leiste (data-panel-form) laufen per fetch; die Routen antworten bei
   // X-Lector-Panel mit einem Redirect auf das Fragment, das hier die Leiste ersetzt.
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
     var p = panelEl();
+    if (ev.defaultPrevented) return;  // z.B. Rueckfrage vor dem Loeschen abgebrochen
     if (!form || !form.matches || !form.matches("form[data-panel-form]")) return;
     if (!p || !p.contains(form) || !window.fetch) return;
     ev.preventDefault();
@@ -767,10 +853,13 @@
         headers: { "X-Requested-With": "fetch", "X-Lector-Panel": "1" },
         body: params,
       },
-      function (html, url) {
+      function (html, url, geschlossen) {
         erfolg = true;  // Die Aktion lief, auch wenn die Leiste inzwischen etwas anderes zeigt.
         // Nur uebernehmen, wenn die Leiste noch dieses Dokument zeigt.
         if (panelKey !== gesendetFuer || panelInhaltKey !== gesendetFuer || !istOffen()) return;
+        // Dokument geloescht: Leiste schliessen und doc aus der Adresse nehmen; die Zeile
+        // verschwindet mit dem Listen-Refresh unten.
+        if (geschlossen) { schliessePanel(true, false); return; }
         // Landete der Redirect z.B. auf ?ask=1, soll auch der naechste Refresh dort bleiben.
         if (url) p.setAttribute("data-fragment", String(url).replace(/^https?:\/\/[^\/]+/, ""));
         setzePanelInhalt(html, "aktion", gesendetFuer, fokusIds);
@@ -778,6 +867,16 @@
       undefined, undefined, POST_TIMEOUT_MS
     ).catch(function (fehler) {
       if (umgeleitet) return;
+      // Formular mit Fehlern (409/422/403): zeigen, Eingaben bleiben im neuen Inhalt stehen.
+      if (fehler && typeof fehler.html === "string") {
+        if (panelKey === gesendetFuer && panelInhaltKey === gesendetFuer && istOffen()) {
+          setzePanelInhalt(fehler.html, "aktion", gesendetFuer, fokusIds);
+          // Eingaben und Konfliktanzeige schuetzen: kein Refresh, bis gespeichert, abgebrochen
+          // oder das Dokument gewechselt wird (setzePanelInhalt setzt das Merkmal zurueck).
+          panelDirty = true;
+        }
+        return;
+      }
       var st = fehler && fehler.status;
       if (st >= 400 && st < 500) {
         panelHinweis("Die Aktion konnte nicht ausgeführt werden. Bitte erneut versuchen.");

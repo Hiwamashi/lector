@@ -56,6 +56,7 @@ class EventType(StrEnum):
     FAILED = "failed"
     DONE = "done"
     PAPERLESS_LINKED = "paperless_linked"
+    PAPERLESS_DELETED = "paperless_deleted"
 
 
 @dataclass
@@ -89,6 +90,8 @@ class Document:
     paperless_id: int | None = None
     paperless_link: PaperlessLink | None = None
     paperless_checked_at: datetime | None = None
+    # Zeitpunkt, zu dem das Paperless-Dokument über Lector gelöscht wurde (sonst None).
+    paperless_deleted_at: datetime | None = None
 
 
 @dataclass

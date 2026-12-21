@@ -7,6 +7,7 @@ Retry und Retention betreut. Live-Updates laufen über Server-Sent Events.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import logging
 import re
@@ -91,7 +92,14 @@ from .oidc_flow import (
     sign_state_cookie,
 )
 from .paperless_link import PaperlessLinker
-from .paperless_sync import ARCHIVE_SORTS, PaperlessSync, _parse_paperless_date
+from .paperless_sync import (
+    ARCHIVE_SORTS,
+    EditView,
+    MetadataError,
+    MetadataForm,
+    PaperlessSync,
+    _parse_paperless_date,
+)
 from .recovery import _find_in_processed, resolve_stale_processing
 from .repository import Repository
 from .sevdesk_export_checks import ExportStatus
@@ -1304,7 +1312,13 @@ async def _original_info(request: Request, doc) -> dict:
 
 
 async def _document_context(
-    request: Request, document_id: int, ask: bool = False
+    request: Request,
+    document_id: int,
+    ask: bool = False,
+    edit: bool = False,
+    edit_view: EditView | None = None,
+    frage: str | None = None,
+    extra: dict | None = None,
 ) -> dict | None:
     """Kontext der Vorgangsansicht (Seite, Fragment, Seitenleiste); ``None`` wenn unbekannt.
 
@@ -1335,7 +1349,15 @@ async def _document_context(
             ctx["link_state"] = "missing"
         elif doc.paperless_link in (PaperlessLink.LINKED, PaperlessLink.LINKED_BY_NAME):
             try:
-                view_ctx = await _paperless_view_context(request, doc.paperless_id, ask=ask)
+                view_ctx = await _paperless_view_context(
+                    request,
+                    doc.paperless_id,
+                    ask=ask,
+                    edit=edit,
+                    edit_view=edit_view,
+                    frage=frage,
+                    extra=extra,
+                )
             except httpx.HTTPError as exc:
                 log.warning("Vorgang %s: Paperless nicht erreichbar (%s)", document_id, exc)
                 ctx["link_state"] = "unreachable"
@@ -1356,16 +1378,32 @@ async def _document_context(
 
 
 @app.get("/documents/{document_id}", response_class=HTMLResponse)
-async def document_detail(request: Request, document_id: int, ask: str | None = Query(None)):
-    ctx = await _document_context(request, document_id, ask=_truthy(ask))
+async def document_detail(
+    request: Request,
+    document_id: int,
+    ask: str | None = Query(None),
+    edit: str | None = Query(None),
+    frage: str | None = Query(None),
+):
+    ctx = await _document_context(
+        request, document_id, ask=_truthy(ask), edit=_truthy(edit), frage=frage
+    )
     if ctx is None:
         return HTMLResponse("Dokument nicht gefunden", status_code=404)
     return templates.TemplateResponse(request, "detail.html", ctx)
 
 
 @app.get("/fragment/documents/{document_id}", response_class=HTMLResponse)
-async def document_fragment(request: Request, document_id: int, ask: str | None = Query(None)):
-    ctx = await _document_context(request, document_id, ask=_truthy(ask))
+async def document_fragment(
+    request: Request,
+    document_id: int,
+    ask: str | None = Query(None),
+    edit: str | None = Query(None),
+    frage: str | None = Query(None),
+):
+    ctx = await _document_context(
+        request, document_id, ask=_truthy(ask), edit=_truthy(edit), frage=frage
+    )
     if ctx is None:
         return HTMLResponse("", status_code=404)
     return templates.TemplateResponse(request, "partials/document_panel.html", ctx)
@@ -1746,43 +1784,80 @@ async def invoice_detail_fragment(
     return templates.TemplateResponse(request, "partials/paperless_doc_body.html", ctx)
 
 
-async def _paperless_view_context(request: Request, paperless_id: int, ask: bool = False):
+async def _paperless_view_context(
+    request: Request,
+    paperless_id: int,
+    ask: bool = False,
+    edit: bool = False,
+    edit_view: EditView | None = None,
+    frage: str | None = None,
+    extra: dict | None = None,
+):
     """Kontext der Dokumentansicht; ``None`` ohne Paperless-Anbindung oder bei unbekannter ID.
 
     Paperless-Fehler (nicht erreichbar, 5xx) laufen als Ausnahme durch und landen im
     ``httpx.HTTPError``-Handler. Der Rechnungsbereich kommt nur dazu, wenn das Feature
     aktiv ist und Lector das Dokument als Rechnung führt (Design D2).
+
+    Bearbeiten-Modus (``edit`` oder ein fertiger ``edit_view``, z. B. nach einem Fehler beim
+    Speichern): ``ctx["edit"]`` trägt das Formular. ``frage`` (``loeschen`` oder
+    ``notiz-<id>``) schaltet die Rückfrage vor dem Löschen ein. ``extra`` mischt weitere
+    Angaben ein (Fehlertexte der Notiz-Formulare).
     """
     sync: PaperlessSync = request.app.state.sync
     settings = request.app.state.settings
     if not sync.view_enabled:
         return None
-    view = await sync.load_document_view(paperless_id)
+    if edit_view is None and edit:
+        edit_view = await sync.load_edit_view(paperless_id)
+        if edit_view is None:
+            return None
+    view = edit_view.view if edit_view is not None else await sync.load_document_view(paperless_id)
     if view is None:
         return None
     public_url = (settings.paperless_public_url or settings.paperless_url).rstrip("/")
     ctx: dict = {
         "view": view,
         "ask": ask,
+        "edit": edit_view,
         "document_url": f"{public_url}/documents/{paperless_id}/details" if public_url else "",
         "preview_url": f"/paperless/{paperless_id}/preview",
         "show_invoice": False,
         "recipient_enabled": sync.recipient_enabled,
         "feature_llm": sync.recipient_llm_enabled,
     }
+    if edit_view is None:
+        frage = (frage or "").strip()
+        if frage == "loeschen":
+            info = await sync.load_delete_info(paperless_id)
+            if info is not None:
+                ctx["delete_ask"] = {"title": info[0], "exported": info[1]}
+        else:
+            match = re.fullmatch(r"notiz-([0-9]{1,18})", frage)
+            if match:
+                note_id = int(match.group(1))
+                ctx["note_ask"] = next((n for n in view.notes if n.id == note_id), None)
     if view.invoice is not None and sync.enabled:
         invoice_ctx = _invoice_detail_context(request, view.invoice.id, ask=ask)
         if invoice_ctx is not None:
             ctx.update(invoice_ctx)
             ctx["show_invoice"] = True
+    if extra:
+        ctx.update(extra)
     return ctx
 
 
 @app.get("/paperless/{paperless_id:int}", response_class=HTMLResponse)
 async def paperless_document(
-    request: Request, paperless_id: int, ask: str | None = Query(None)
+    request: Request,
+    paperless_id: int,
+    ask: str | None = Query(None),
+    edit: str | None = Query(None),
+    frage: str | None = Query(None),
 ):
-    ctx = await _paperless_view_context(request, paperless_id, ask=_truthy(ask))
+    ctx = await _paperless_view_context(
+        request, paperless_id, ask=_truthy(ask), edit=_truthy(edit), frage=frage
+    )
     if ctx is None:
         return HTMLResponse(
             "Dokument nicht gefunden — Paperless kennt diese ID nicht, gibt sie für Lector "
@@ -1794,12 +1869,243 @@ async def paperless_document(
 
 @app.get("/fragment/paperless/{paperless_id:int}", response_class=HTMLResponse)
 async def paperless_document_fragment(
-    request: Request, paperless_id: int, ask: str | None = Query(None)
+    request: Request,
+    paperless_id: int,
+    ask: str | None = Query(None),
+    edit: str | None = Query(None),
+    frage: str | None = Query(None),
 ):
-    ctx = await _paperless_view_context(request, paperless_id, ask=_truthy(ask))
+    ctx = await _paperless_view_context(
+        request, paperless_id, ask=_truthy(ask), edit=_truthy(edit), frage=frage
+    )
     if ctx is None:
         return HTMLResponse("", status_code=404)
     return templates.TemplateResponse(request, "partials/paperless_doc_body.html", ctx)
+
+
+# ---- Metadaten, Notizen und Löschen (Change metadaten-pflege) -----------------------
+
+
+def _acting_user(request: Request) -> str | None:
+    """Angemeldeter Nutzer für das Anwendungslog (OIDC-Name); ohne Anmeldung ``None``."""
+    session = request.scope.get("session") or {}
+    return session.get("user") or None
+
+
+def _paperless_target(
+    request: Request, paperless_id: int, back: str | None, query: str = ""
+) -> str:
+    """Ziel nach einer Schreibaktion: aus der Seitenleiste das Fragment, sonst die Seite.
+    Kommt die Aktion aus der kombinierten Vorgangsansicht (``back=doc:<id>``), geht es dorthin."""
+    panel = _panel_request(request)
+    doc_id = _back_doc_id(back)
+    if doc_id is not None:
+        return f"{'/fragment/documents' if panel else '/documents'}/{doc_id}{query}"
+    return f"{'/fragment/paperless' if panel else '/paperless'}/{paperless_id}{query}"
+
+
+async def _paperless_form_response(
+    request: Request,
+    paperless_id: int,
+    back: str | None,
+    status: int,
+    *,
+    edit_view: EditView | None = None,
+    extra: dict | None = None,
+) -> Response:
+    """Rendert Ansicht oder Bearbeiten-Formular nach einem Fehler (409/422/403).
+
+    Der Kopf ``X-Lector-Panel: form`` sagt ``app.js``, dass der Fehlerstatus HTML für die
+    Leiste trägt: Die Antwort ersetzt dann den Inhalt der Leiste statt einen Hinweis zu zeigen.
+    """
+    panel = _panel_request(request)
+    ctx = None
+    template = "partials/paperless_doc_body.html" if panel else "paperless_doc.html"
+    doc_id = _back_doc_id(back)
+    if doc_id is not None:
+        ctx = await _document_context(
+            request, doc_id, edit_view=edit_view, edit=edit_view is not None, extra=extra
+        )
+        if ctx is not None and ctx.get("link_state") == "embedded":
+            template = "partials/document_panel.html" if panel else "detail.html"
+        else:
+            ctx = None
+    if ctx is None:
+        ctx = await _paperless_view_context(
+            request, paperless_id, edit_view=edit_view, extra=extra
+        )
+    if ctx is None:
+        return HTMLResponse("Dokument nicht gefunden", status_code=404)
+    return templates.TemplateResponse(
+        request, template, ctx, status_code=status, headers={"X-Lector-Panel": "form"}
+    )
+
+
+def _view_off(request: Request) -> Response | None:
+    """404, wenn keine Paperless-Anbindung für die Ansicht besteht."""
+    if request.app.state.sync.view_enabled:
+        return None
+    return HTMLResponse("Nicht gefunden", status_code=404)
+
+
+def _int_list(values: list[str]) -> list[int]:
+    """Ganze Zahlen aus Formularwerten; Unlesbares entfällt."""
+    out: list[int] = []
+    for raw in values:
+        try:
+            out.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+@app.post("/paperless/{paperless_id:int}/metadaten")
+async def paperless_metadata_save(
+    request: Request,
+    paperless_id: int,
+    title: str = Form(""),
+    created: str = Form(""),
+    correspondent: str = Form(""),
+    document_type: str = Form(""),
+    tag: Annotated[list[str] | None, Form()] = None,
+    new_tags: str = Form(""),
+    asn: str = Form(""),
+    orig_title: str = Form(""),
+    orig_created: str = Form(""),
+    orig_correspondent: str = Form(""),
+    orig_document_type: str = Form(""),
+    orig_tag: Annotated[list[str] | None, Form()] = None,
+    orig_new_tags: str = Form(""),
+    orig_asn: str = Form(""),
+    modified: str = Form(""),
+    neu_bestaetigt: str = Form(""),
+    back: str = Form(""),
+):
+    """Speichert die Kernfelder (Design D2). Erfolg: 303 auf die lesende Ansicht; sonst das
+    Formular mit Fehlern (422), Konflikt (409) oder Hinweis auf fehlende Rechte (403)."""
+    if (off := _view_off(request)) is not None:
+        return off
+    sync: PaperlessSync = request.app.state.sync
+    form = MetadataForm(
+        title=title.strip(),
+        created=created.strip(),
+        correspondent=correspondent.strip(),
+        document_type=document_type.strip(),
+        tag_ids=_int_list(tag or []),
+        new_tags=new_tags.strip(),
+        asn=asn.strip(),
+    )
+    orig = MetadataForm(
+        title=orig_title.strip(),
+        created=orig_created.strip(),
+        correspondent=orig_correspondent.strip(),
+        document_type=orig_document_type.strip(),
+        tag_ids=_int_list(orig_tag or []),
+        new_tags=orig_new_tags.strip(),
+        asn=orig_asn.strip(),
+    )
+    try:
+        await sync.save_metadata(
+            paperless_id,
+            form,
+            orig,
+            modified.strip() or None,
+            confirm_new=_truthy(neu_bestaetigt),
+            user=_acting_user(request),
+        )
+    except MetadataError as exc:
+        edit_view = exc.edit
+        if edit_view is None:
+            # Ohne eigenes Formular (z. B. 403): frisch laden, die Eingaben des Nutzers bleiben.
+            edit_view = await sync.load_edit_view(paperless_id)
+            if edit_view is not None:
+                edit_view = dataclasses.replace(edit_view, form=form)
+        if edit_view is None:
+            return HTMLResponse(exc.message, status_code=exc.status)
+        return await _paperless_form_response(
+            request,
+            paperless_id,
+            back,
+            exc.status,
+            edit_view=edit_view,
+            extra={"edit_status": exc.status, "edit_message": exc.message},
+        )
+    return RedirectResponse(_paperless_target(request, paperless_id, back), status_code=303)
+
+
+@app.post("/paperless/{paperless_id:int}/notizen")
+async def paperless_note_add(
+    request: Request, paperless_id: int, text: str = Form(""), back: str = Form("")
+):
+    if (off := _view_off(request)) is not None:
+        return off
+    sync: PaperlessSync = request.app.state.sync
+    try:
+        await sync.add_note(paperless_id, text, _acting_user(request))
+    except MetadataError as exc:
+        return await _paperless_form_response(
+            request,
+            paperless_id,
+            back,
+            exc.status,
+            extra={"note_error": exc.message, "note_text": text},
+        )
+    return RedirectResponse(_paperless_target(request, paperless_id, back), status_code=303)
+
+
+@app.post("/paperless/{paperless_id:int}/notizen/{note_id:int}/loeschen")
+async def paperless_note_delete(
+    request: Request,
+    paperless_id: int,
+    note_id: int,
+    bestaetigt: str = Form(""),
+    back: str = Form(""),
+):
+    """Löscht eine Notiz; ohne ``bestaetigt=1`` erst die Rückfrage (``?frage=notiz-<id>``)."""
+    if (off := _view_off(request)) is not None:
+        return off
+    sync: PaperlessSync = request.app.state.sync
+    if not _truthy(bestaetigt):
+        target = _paperless_target(request, paperless_id, back, f"?frage=notiz-{note_id}")
+        return RedirectResponse(target, status_code=303)
+    try:
+        await sync.delete_note(paperless_id, note_id, _acting_user(request))
+    except MetadataError as exc:
+        return await _paperless_form_response(
+            request, paperless_id, back, exc.status, extra={"note_error": exc.message}
+        )
+    return RedirectResponse(_paperless_target(request, paperless_id, back), status_code=303)
+
+
+@app.post("/paperless/{paperless_id:int}/loeschen")
+async def paperless_delete(
+    request: Request,
+    paperless_id: int,
+    bestaetigt: str = Form(""),
+    back: str = Form(""),
+):
+    """Verschiebt das Dokument in den Paperless-Papierkorb (Design D6, D7).
+
+    Ohne ``bestaetigt=1`` erst die Rückfrage mit Titel (``?frage=loeschen``). Nach Erfolg
+    antwortet die Seitenleiste-Anfrage mit ``X-Lector-Panel: closed`` (die Leiste schließt),
+    sonst geht es auf die Rückkehradresse bzw. ins Archiv.
+    """
+    if (off := _view_off(request)) is not None:
+        return off
+    sync: PaperlessSync = request.app.state.sync
+    if not _truthy(bestaetigt):
+        target = _paperless_target(request, paperless_id, back, "?frage=loeschen")
+        return RedirectResponse(target, status_code=303)
+    try:
+        await sync.delete_document(paperless_id, _acting_user(request))
+    except MetadataError as exc:
+        return await _paperless_form_response(
+            request, paperless_id, back, exc.status, extra={"delete_error": exc.message}
+        )
+    if _panel_request(request):
+        return Response(status_code=200, headers={"X-Lector-Panel": "closed"})
+    doc_id = _back_doc_id(back)
+    return RedirectResponse(f"/documents/{doc_id}" if doc_id is not None else "/archiv", 303)
 
 
 # Schutz- und Cache-Header jeder eingebetteten Vorschau (Paperless und lokales Original).
