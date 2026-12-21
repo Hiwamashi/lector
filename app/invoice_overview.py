@@ -10,7 +10,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+from urllib.parse import urlencode
 
+from .config import Settings
 from .context_classification import ContextBucket, classify, context_bucket
 from .models import (
     ContextAssessment,
@@ -24,6 +27,9 @@ from .models import (
 from .repository import Repository
 from .sevdesk_export_checks import ExportBlockers, export_blockers
 from .sevdesk_matching import MatchState, MatchStatus, match_status_for
+
+if TYPE_CHECKING:
+    from .paperless_sync import PaperlessSync
 
 # Link auf einen Beleg in SevDesk (Bearbeiten-Ansicht).
 SEVDESK_VOUCHER_URL = "https://my.sevdesk.de/fi/edit/type/VOU/id/{id}"
@@ -163,3 +169,133 @@ def candidates_of(repo: Repository, row: InvoiceRow) -> list[SevdeskCandidate]:
         )
         for m in similar
     ]
+
+
+def invoice_filters(sevdesk: str | None, q: str | None):
+    """SevDesk-Status (ungültiger Wert gilt als nicht gesetzt) und Suchtext der Übersicht."""
+    status_enum = None
+    if sevdesk:
+        try:
+            status_enum = SevdeskStatus(sevdesk)
+        except ValueError:
+            status_enum = None
+    return status_enum, (q or None)
+
+
+def invoice_sort(sort: str | None, direction: str | None) -> tuple[str, bool]:
+    """Validiert Sortierspalte (Whitelist) und -richtung; Default: Datum absteigend."""
+    key = sort if sort in Repository.INVOICE_SORT_COLUMNS else "date"
+    descending = (direction or "desc").lower() != "asc"
+    return key, descending
+
+
+def truthy(value: str | None) -> bool:
+    return (value or "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def overview_context(
+    repo: Repository,
+    settings: Settings,
+    sync: PaperlessSync,
+    *,
+    sevdesk: str | None,
+    q: str | None,
+    ctx: str | None,
+    open_: str | None,
+    dup: str | None,
+    review: str | None,
+    sort: str | None,
+    dir: str | None,
+    doc: int | None = None,
+    paid: bool | None = None,
+) -> dict:
+    """Gemeinsamer Kontext von Seite und Fragment der Export-Übersicht.
+
+    Beide Endpunkte rendern dasselbe Partial; ein Schlüssel, den nur die Seite lieferte,
+    ließe das Fragment (SSE-Refresh) anders aussehen als die Seite. Deshalb EIN Aufbau.
+    Einstufung und Abgleich entstehen einmal je Aufruf aus SQLite für die geladene Menge
+    (`build_rows`); es gibt keinen Paperless-/SevDesk-/KI-Aufruf.
+
+    Reine Funktion ohne `Request` (Change app-schnittstelle-alltag D2): Web und App-Schnittstelle
+    rufen sie mit denselben Parametern auf, damit Filter und Sortierung gleich bleiben.
+    `paid` (nur die App-Schnittstelle) filtert nach „überwiesen“ als SQL-Bedingung vor der
+    Obergrenze; das Web ruft ohne ihn auf. `limit` und `truncated` melden die Obergrenze.
+    """
+    status_enum, search = invoice_filters(sevdesk, q)
+    sort_key, descending = invoice_sort(sort, dir)
+    filters = OverviewFilters(
+        ctx_it=(ctx or "").lower() == "it",
+        open_only=truthy(open_),
+        duplicate=truthy(dup),
+        review=truthy(review),
+    )
+    filtered = bool(status_enum or search or filters.active)
+
+    # „zu prüfen“ ist ein Status: als SQL-Filter, damit die Obergrenze nicht davor greift.
+    # Kollidiert er mit einem anderen gewählten Status, ist die Schnittmenge leer.
+    sql_status = status_enum
+    empty = False
+    if filters.review:
+        if sql_status is None:
+            sql_status = SevdeskStatus.REVIEW
+        elif sql_status != SevdeskStatus.REVIEW:
+            empty = True
+    items = []
+    limit = FILTERED_LIMIT if filters.needs_python else UNFILTERED_LIMIT
+    if not empty:
+        items = repo.list_invoices(
+            sevdesk_status=sql_status,
+            search=search,
+            sort=sort_key,
+            descending=descending,
+            limit=limit,
+            paid=paid,
+        )
+    option = sync.recipient_option_available(settings.sevdesk_context_label)
+    overview = build_rows(
+        repo,
+        items,
+        context_label=settings.sevdesk_context_label,
+        threshold=settings.sevdesk_context_min_confidence,
+        option_available=option,
+    )
+    rows = apply_filters(overview.rows, filters)
+
+    params = {
+        "q": q or "",
+        "sevdesk": sevdesk or "",
+        "ctx": "it" if filters.ctx_it else "",
+        "open": "1" if filters.open_only else "",
+        "dup": "1" if filters.duplicate else "",
+        "review": "1" if filters.review else "",
+    }
+    filter_query = urlencode({k: v for k, v in params.items() if v})
+    page_query = urlencode(
+        {
+            **{k: v for k, v in params.items() if v},
+            "sort": sort_key,
+            "dir": "desc" if descending else "asc",
+        }
+    )
+    return {
+        "rows": rows,
+        "limit": limit,
+        # Die Obergrenze hat gegriffen: es kann weitere Treffer geben.
+        "truncated": len(items) >= limit,
+        "filters": params,
+        "filter_query": filter_query,
+        "page_query": page_query,
+        "filtered": filtered,
+        "sort": {"key": sort_key, "dir": "desc" if descending else "asc"},
+        "feature_sync": settings.feature_paperless_sync,
+        "feature_sevdesk": settings.feature_sevdesk_export,
+        "sevdesk_enabled": sync.sevdesk_enabled,
+        "context_label": settings.sevdesk_context_label,
+        "context_threshold": settings.sevdesk_context_min_confidence,
+        "sync_state": overview.sync_state,
+        "sync_available": overview.sync_available,
+        "option_missing": option is False,
+        # Seitenleiste: nur mit Paperless-Anbindung; ``current_doc`` markiert die Zeile.
+        "panel_enabled": sync.view_enabled,
+        "current_doc": doc,
+    }

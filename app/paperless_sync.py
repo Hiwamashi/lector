@@ -22,6 +22,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from dataclasses import field as dc_field
 from datetime import UTC, date, datetime
+from enum import StrEnum
+from urllib.parse import urlencode
 
 import httpx
 
@@ -285,6 +287,14 @@ def _parse_paperless_date(value: str | None) -> datetime | None:
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
+
+
+class MatchDecision(StrEnum):
+    """Ergebnis von `PaperlessSync.decide_voucher_match`."""
+
+    DECIDED = "decided"  # Entscheidung gespeichert
+    ALREADY = "already"  # dieselbe Entscheidung stand schon (Doppelklick)
+    NOT_OPEN = "not_open"  # kein offener ähnlicher Treffer für dieses Paar
 
 
 @dataclass
@@ -927,6 +937,45 @@ class PaperlessSync:
             self.repo.notify_vouchers()
         return len(changed)
 
+    def decide_voucher_match(
+        self, invoice: PaperlessInvoice, voucher_id: str, confirmed: bool
+    ) -> MatchDecision:
+        """Hält fest, ob ein ähnlicher Beleg derselbe (``confirmed``) oder ein anderer ist, und
+        berechnet danach den Abgleich neu. Gemeinsam für Web-Route und App-Schnittstelle.
+
+        Nur ein offener ähnlicher Treffer ist entscheidbar (keine Sperre durch erfundene IDs);
+        steht die gleiche Entscheidung schon, ändert sich nichts. Wird ein unklarer Export
+        bestätigt, gilt der Beleg als dessen Export.
+        """
+        invoice_id = invoice.id
+        wanted = MatchKind.CONFIRMED if confirmed else MatchKind.REJECTED
+        pair_kinds = {
+            m.kind for m in self.repo.list_matches([invoice_id]) if m.voucher_id == voucher_id
+        }
+        if wanted in pair_kinds:
+            return MatchDecision.ALREADY
+        if MatchKind.SIMILAR not in pair_kinds:
+            return MatchDecision.NOT_OPEN
+        if self.repo.decide_match(invoice_id, voucher_id, confirmed):
+            self.repo.add_invoice_event(
+                invoice_id,
+                InvoiceEventType.MATCH_CONFIRMED if confirmed else InvoiceEventType.MATCH_REJECTED,
+                f"Beleg {voucher_id}",
+            )
+            if confirmed and invoice.sevdesk_status == SevdeskStatus.UNCERTAIN:
+                # Unklarer Export aufgelöst: der bestätigte Beleg IST der Export dieser Rechnung.
+                self.repo.set_sevdesk_status(
+                    invoice_id, SevdeskStatus.EXPORTED, voucher_id=voucher_id
+                )
+                self.repo.add_invoice_event(
+                    invoice_id,
+                    InvoiceEventType.SEVDESK_EXPORTED,
+                    f"Beleg {voucher_id} (als unklaren Export bestätigt)",
+                )
+            self.recompute_matches()
+            self.repo.notify_vouchers()
+        return MatchDecision.DECIDED
+
     # ---- UI-Aktionen -----------------------------------------------------
 
     async def save_giro_edits(
@@ -1248,6 +1297,23 @@ class PaperlessSync:
                 self._name_misses[(kind, i)] = loaded
         return mapping
 
+    async def master_data(self) -> dict[str, list[tuple[int, str]]]:
+        """Korrespondenten, Dokumenttypen und Tags als ``[(id, name)]``, nach Namen sortiert
+        (aus dem Zwischenspeicher der Namenslisten, siehe ``_names``)."""
+
+        def by_name(names: dict[int, str]) -> list[tuple[int, str]]:
+            return sorted(names.items(), key=lambda item: (item[1].casefold(), item[0]))
+
+        async with self._paperless() as client:
+            corr = await self._names(client, "correspondent")
+            types = await self._names(client, "document_type")
+            tags = await self._names(client, "tag")
+        return {
+            "correspondents": by_name(corr),
+            "document_types": by_name(types),
+            "tags": by_name(tags),
+        }
+
     async def _corr_map_cached(self, client: PaperlessClient) -> dict[int, str]:
         return await self._names(client, "correspondent")
 
@@ -1411,6 +1477,44 @@ class PaperlessSync:
                     )
                 )
             return rows, page_obj, field
+
+    async def recipient_list_context(
+        self,
+        page: int,
+        q: str | None,
+        missing: bool,
+        *,
+        doc: int | None = None,
+    ) -> dict:
+        """Kontext der Empfängerliste (Zeilen, Optionen, Seitenzahlen) ohne Request.
+
+        Gemeinsamer Aufbau von Web und App-Schnittstelle (Change app-schnittstelle-alltag D2);
+        die Weboberfläche ergänzt den Batch-Status. Rückgabe: ``rows`` (`RecipientRow`),
+        ``options`` (Empfänger-Bezeichnungen), ``field_present``, ``total_pages``,
+        ``count``, ``page`` (tatsächlich angezeigte Seite), ``filters``, ``fragment_query``
+        und die Schalter für Oberfläche und Seitenleiste.
+        """
+        rows, page_obj, field = await self.list_recipient_documents(
+            page=page, search=q, only_missing=missing
+        )
+        frag = {"q": q or "", "missing": "1" if missing else "", "page": page_obj.page}
+        return {
+            "rows": rows,
+            "options": field.labels if field else [],
+            "field_present": field is not None,
+            "total_pages": page_obj.total_pages,
+            "count": page_obj.count,
+            "fragment_query": urlencode(frag),
+            "feature_llm": self.recipient_llm_enabled,
+            "recipient_enabled": self.recipient_enabled,
+            # Grundkontext, den BEIDE Templates brauchen — auch das Zeilen-Fragment ohne
+            # Batch-Status.
+            "page": page_obj.page,
+            "filters": {"q": q or "", "missing": missing},
+            # Seitenleiste: die Liste selbst setzt die Anbindung voraus.
+            "panel_enabled": True,
+            "current_doc": doc,
+        }
 
     async def list_archive(
         self,
@@ -1695,7 +1799,7 @@ class PaperlessSync:
         if not changed:
             return
         try:
-            await self._save_metadata(
+            patched = await self._save_metadata(
                 paperless_id, form, orig, modified, changed, confirm_new=confirm_new
             )
         except httpx.HTTPStatusError as exc:
@@ -1721,6 +1825,8 @@ class PaperlessSync:
             ",".join(changed),
             user or "anonym",
         )
+        if patched:
+            self.repo.notify_paperless(paperless_id)
 
     async def _resolve_name(self, client: PaperlessClient, kind: str, name: str) -> int | None:
         """Sucht ``name`` ohne Groß-/Kleinschreibung; bei Fehltreffer erst nach einem Neuladen."""
@@ -1739,7 +1845,8 @@ class PaperlessSync:
         changed: list[str],
         *,
         confirm_new: bool,
-    ) -> None:
+    ) -> bool:
+        """Schreibt die Änderung; ``True``, wenn ein PATCH an Paperless ging."""
         async with self._paperless() as client:
             doc = await client.get_document(paperless_id)
             if doc.modified != modified:
@@ -1853,6 +1960,7 @@ class PaperlessSync:
                 )
             if payload:
                 await client.patch_document(paperless_id, payload)
+            return bool(payload)
 
     async def add_note(self, paperless_id: int, text: str, user: str | None) -> None:
         """Hängt eine Notiz an das Dokument (Design D5)."""
@@ -1867,6 +1975,7 @@ class PaperlessSync:
                 raise MetadataError(403, _FORBIDDEN_MESSAGE) from exc
             raise
         log.info("Notiz hinzugefügt: paperless_id=%s nutzer=%s", paperless_id, user or "anonym")
+        self.repo.notify_paperless(paperless_id)
 
     async def delete_note(self, paperless_id: int, note_id: int, user: str | None) -> None:
         """Löscht eine Notiz des Dokuments (Design D5)."""
@@ -1881,6 +1990,7 @@ class PaperlessSync:
             "Notiz gelöscht: paperless_id=%s notiz=%s nutzer=%s",
             paperless_id, note_id, user or "anonym",
         )  # fmt: skip
+        self.repo.notify_paperless(paperless_id)
 
     async def load_delete_info(self, paperless_id: int) -> tuple[str, bool] | None:
         """Titel und Hinweis für die Löschrückfrage: hat Lector die Rechnung schon exportiert?"""
@@ -1920,6 +2030,7 @@ class PaperlessSync:
             # Schon weg (z. B. in Paperless gelöscht): wie gelöscht behandeln, Bezüge aufräumen.
         self.repo.forget_paperless_document(paperless_id)
         log.info("Dokument gelöscht: paperless_id=%s nutzer=%s", paperless_id, user or "anonym")
+        self.repo.notify_paperless(paperless_id)
         return title
 
     async def suggest_recipient(self, paperless_id: int) -> RecipientSuggestion | None:
