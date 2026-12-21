@@ -1229,7 +1229,7 @@ Offen und bewusst nicht umgesetzt:
 - Custom Fields außer Lectors eigenen bleiben lesend. Regeln und Berechtigungen bleiben in Paperless.
 - Papierkorb: Paperless leert ihn nach `PAPERLESS_EMPTY_TRASH_DELAY` Tagen (Standard 30). Fehlerverhalten im Schreibpfad steht in der Feature-Doku.
 
-## Zusatz-Feature: App-Schnittstelle für den Alltag (app-schnittstelle-alltag) — umgesetzt, Rollout ausstehend
+## Zusatz-Feature: App-Schnittstelle für den Alltag (app-schnittstelle-alltag) — im Einsatz
 
 Die App-Schnittstelle unter `/api/v1/` bekommt die Paperless- und Rechnungsfunktionen für den Alltag: Funktionsauskunft (`GET /api/v1/features`), Archiv und Dokumentansicht mit Vorschau und Original, Metadaten-Pflege, Notizen, Löschen, Empfänger einschließlich KI-Vorschlag, Rechnungsliste und -detail mit Zahldaten, „überwiesen“ sowie SevDesk-Export und Belegabgleich. Dazu kommen ein optionales `details`-Objekt im Fehlerformat, 502 `paperless_unavailable` bei Paperless-Ausfall, 404 `feature_disabled` und das SSE-Token `pl:<id>`. Die Fachlogik bleibt in `PaperlessSync`; die Routen übersetzen nur.
 
@@ -1249,9 +1249,10 @@ Change: `openspec/changes/app-schnittstelle-alltag/`. Doku: `feature-documentati
 | SSE-Token `pl:<id>` über `Repository.notify_paperless` bei Metadaten, Notiz und Löschen | ✅ |
 | Doku `feature-documentation/app-schnittstelle.md` (Endpunkte, Beispiele, Fehlercodes) | ✅ |
 | Gesamte Suite (1373 grün), `ruff` sauber, Review des Diffs; Befunde behoben (Filter „offen“ vor der 200er-Grenze, GiroCode-Text nur bei zulässigem Betrag in EUR, `orig` beim PATCH vollständig, öffentliche `master_data()`, 404 für unbekanntes Dokument) | ✅ |
-| Rollout per Komodo und Stichprobe im Container (Task 4.3) | offen |
+| Rollout (PR #44, Image aus `9363b08`) und Stichprobe aller Lese-Endpunkte über eine angemeldete Sitzung; Archiv-Treffer identisch zum Web | ✅ |
 
 Offen und bewusst nicht entschieden:
 
+- Die Rechnungsliste hat kein Paging: Bei mehr als 200 Treffern meldet sie `truncated`. Im Bestand sind über 200 Rechnungen nicht als überwiesen markiert, die App sieht mit „offen“ daher nur die neuesten 200. Paging oder ein engerer Filter ist ein Kandidat für `ios-alltag`.
 - `error_message` und `review_reason` im Rechnungsdetail gehen unmaskiert hinaus, wie im Web für denselben angemeldeten Nutzer (entschieden 2026-12-21).
 - Empfänger-Änderungen melden sich weiter mit `rec:<id>` (Paperless-ID); `pl:<id>` kommt von Metadaten, Notizen und Löschen.
