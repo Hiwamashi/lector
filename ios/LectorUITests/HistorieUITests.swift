@@ -116,6 +116,8 @@ final class HistorieUITests: XCTestCase {
         let app = starten()
         oeffnen(app, 2)
         XCTAssertTrue(app.staticTexts["Verlauf"].waitForExistence(timeout: 10))
+        // Mit der Zeile „Paperless“ und dem Link zum Original liegt der Verlauf unter der Falz.
+        app.swipeUp()
         XCTAssertTrue(app.staticTexts["Texterkennung"].waitForExistence(timeout: 5), "Verlaufseintrag fehlt")
         XCTAssertFalse(app.buttons["detail.freigeben"].exists, "Nur angehaltene Vorgänge bieten Entscheidungen")
     }

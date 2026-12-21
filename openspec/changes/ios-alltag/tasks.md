@@ -42,8 +42,8 @@ Server-Tests laufen mit `uv run pytest`, Lint mit `uv run ruff check`. Nach neue
 
 ## 5. Empfänger und Vorgang
 
-- [ ] 5.1 `EmpfaengerModell` und Ansicht: Suche, „ohne Empfänger“, Blättern, Auswahl aus `options` (auch Entfernen), Hinweis ohne Empfängerfeld, KI-Vorschlag anfordern und übernehmen (nur mit `recipient_suggestions`) mit Sicherheit und Begründung. Live bei `rec:`, gedrosselt. Prüfen: Unit-Tests für Setzen, `invalid_recipient` und Übernahme eines Vorschlags. UI-Test „Empfänger setzen“.
-- [ ] 5.2 Vorgangsdetail im Eingang: Stand der Verknüpfung mit den Web-Bezeichnungen, „In Paperless ansehen“ (D9-Bedingungen), sonst „Original ansehen“ über den `DateiBetrachter` mit Meldung bei `original_missing`. Prüfen: `DetailModellTests` erweitert für alle drei Fälle.
+- [x] 5.1 `EmpfaengerModell` und Ansicht: Suche, „ohne Empfänger“, Blättern, Auswahl aus `options` (auch Entfernen), Hinweis ohne Empfängerfeld, KI-Vorschlag anfordern und übernehmen (nur mit `recipient_suggestions`) mit Sicherheit und Begründung. Live bei `rec:`, gedrosselt. Prüfen: Unit-Tests für Setzen, `invalid_recipient` und Übernahme eines Vorschlags. UI-Test „Empfänger setzen“.
+- [x] 5.2 Vorgangsdetail im Eingang: Stand der Verknüpfung mit den Web-Bezeichnungen, „In Paperless ansehen“ (D9-Bedingungen), sonst „Original ansehen“ über den `DateiBetrachter` mit Meldung bei `original_missing`. Prüfen: `DetailModellTests` erweitert für alle drei Fälle.
 
 ## 6. Abschluss
 

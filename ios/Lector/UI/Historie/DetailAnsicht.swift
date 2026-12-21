@@ -4,11 +4,13 @@ import SwiftUI
 /// Freigeben oder Verwerfen (mit Bestätigung).
 struct DetailAnsicht: View {
     let historie: HistorieModell
+    let client: APIClient
     @State private var modell: DetailModell
     @State private var zuBestaetigen: DetailModell.Entscheidung?
 
     init(dokument: DokumentDTO, client: APIClient, historie: HistorieModell) {
         self.historie = historie
+        self.client = client
         _modell = State(initialValue: DetailModell(
             dokument: dokument, client: client, aktualisiert: { [historie] neu in await historie.dokumentUebernehmen(neu) }))
     }
@@ -38,12 +40,30 @@ struct DetailAnsicht: View {
 
             Section("Angaben") {
                 zeile("Typ", Bezeichnung.dokumenttyp(dokument.docType))
+                zeile("Paperless", modell.verknuepfungText)
+                    .accessibilityIdentifier("detail.verknuepfung")
                 zeile("Seiten", dokument.totalPages.map(String.init) ?? "—")
                 zeile("Versuche", String(dokument.attemptCount))
                 zeile("Nächster Versuch", Zeitanzeige.text(dokument.nextRetryAt))
                 zeile("Erstellt", Zeitanzeige.text(dokument.createdAt))
                 zeile("Gestartet", Zeitanzeige.text(dokument.startedAt))
                 zeile("Fertiggestellt", Zeitanzeige.text(dokument.finishedAt))
+            }
+
+            Section {
+                if let id = modell.paperlessZiel {
+                    NavigationLink(value: DokumentZiel(paperlessId: id)) {
+                        Label("In Paperless ansehen", systemImage: "archivebox")
+                    }
+                    .accessibilityIdentifier("detail.paperless")
+                } else if modell.originalAnbieten {
+                    NavigationLink {
+                        DateiBetrachter.original(client: client, vorgangId: dokument.id, titel: dokument.originalFilename)
+                    } label: {
+                        Label("Original ansehen", systemImage: "doc")
+                    }
+                    .accessibilityIdentifier("detail.original")
+                }
             }
 
             Section("Verlauf") {
