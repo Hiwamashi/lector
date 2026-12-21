@@ -12,7 +12,7 @@
 Seit der Entscheidung vom 2026-12-20 gilt: Im Alltag nutzt man nur Lector, Paperless ist das Backend.
 Das Archiv macht deshalb **alle** Dokumente auffindbar, die Lectors Paperless-Zugang lesen darf, auch
 die aus der Mail-Abholung von Paperless, dessen eigenem Upload oder der Zeit vor Lector. Es ist rein
-lesend; Bearbeiten folgt im Change `metadaten-pflege`.
+lesend. Bearbeiten ist in der Dokumentansicht mit `metadaten-pflege` umgesetzt, siehe [metadaten-pflege.md](metadaten-pflege.md).
 
 ## Freischaltung
 

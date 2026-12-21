@@ -13,16 +13,15 @@ den Listen“).
 
 ## Zweck
 
-Lector zeigt ein Paperless-Dokument lesend: Vorschau, Metadaten und Notizen. Die Ansicht gibt es
+Lector zeigt ein Paperless-Dokument mit Vorschau, Metadaten und Notizen. Metadaten und Notizen lassen sich seit `metadaten-pflege` auch bearbeiten (siehe [metadaten-pflege.md](metadaten-pflege.md)). Die Ansicht gibt es
 als eigene Seite `/paperless/{paperless_id}` und als Seitenleiste neben den Listen Rechnungen,
 Empfänger, Archiv und Eingang (die frühere Dokumente-Liste). Ist ein Vorgang der Dokumente-Liste mit seinem Paperless-Dokument verknüpft,
 bettet die Vorgangsansicht dieselbe Darstellung ein (siehe „Einbettung in die Vorgangsansicht“).
 Sie gilt für jedes Dokument, das Lectors Paperless-Token lesen darf, nicht
 nur für Rechnungen.
 
-Bearbeitet werden nur Angaben, die Lector schon vorher bearbeitete: Empfänger, Rechnungsdaten
-(Betrag, IBAN, BIC, Verwendungszweck, „überwiesen“) und der SevDesk-Export. Tags, Korrespondent,
-Dokumenttyp, Titel, Archivnummer, Notizen und Custom Fields sind nur sichtbar. Die Grenze steht in
+Bearbeitet werden Empfänger, Rechnungsdaten
+(Betrag, IBAN, BIC, Verwendungszweck, „überwiesen“) und der SevDesk-Export. Titel, Datum, Korrespondent, Dokumenttyp, Tags, Archivnummer und Notizen sind seit `metadaten-pflege` ebenfalls bearbeitbar. Custom Fields außer Lectors eigenen bleiben lesend. Die Grenze steht in
 [PRODUCT.md](../../PRODUCT.md).
 
 Der Rechnungsbereich ist die frühere Rechnungsdetailseite. Sie ist jetzt Teil der Dokumentansicht
@@ -313,8 +312,7 @@ dem NAS manuell abgenommen (Task 6.4 in
 
 - Manuelle Prüfung im Browser (Tasks 4.1 bis 4.4 und 5.1) und Abnahme auf dem NAS (Task 6.4) stehen
   aus.
-- Nicht Teil dieses Changes: Bearbeiten von Paperless-Metadaten (Titel, Korrespondent, Tags,
-  Dokumenttyp, sonstige Custom Fields) und Volltextsuche über Paperless.
+- Bearbeiten von Paperless-Metadaten folgt mit `metadaten-pflege`, siehe [metadaten-pflege.md](metadaten-pflege.md). Die Volltextsuche über Paperless ist im Archiv umgesetzt (siehe [archiv.md](archiv.md)).
 - Umgesetzt im Folge-Change `scan-paperless-verknuepfung`: Verknüpfung von Scans mit Paperless über
   die Prüfsumme und die Vorschau des lokalen Originals. Siehe [scan-verknuepfung.md](scan-verknuepfung.md).
 - Die Leiste blättert am Listenende nicht auf die nächste Seite weiter.

@@ -19,8 +19,9 @@ import mimetypes
 import re
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from dataclasses import field as dc_field
+from datetime import UTC, date, datetime
 
 import httpx
 
@@ -55,6 +56,7 @@ from .paperless import (
     NoteEntry,
     PaperlessClient,
     PaperlessDocument,
+    PaperlessFieldError,
     SelectField,
 )
 from .recipient_llm import RecipientSuggester
@@ -133,6 +135,97 @@ class DocumentView:
     recipient_field_present: bool
     recipient_options: list[str]
     current_recipient: str | None
+
+
+@dataclass
+class MetadataForm:
+    """Die bearbeitbaren Kernfelder eines Dokuments, so wie das Formular sie trägt."""
+
+    title: str = ""
+    # "YYYY-MM-DD" oder leer.
+    created: str = ""
+    # Namen (nicht IDs); leer = keiner.
+    correspondent: str = ""
+    document_type: str = ""
+    tag_ids: list[int] = dc_field(default_factory=list)
+    # Neue Tags, durch Komma getrennt.
+    new_tags: str = ""
+    # Archivnummer als Text; leer = keine.
+    asn: str = ""
+
+
+@dataclass
+class EditView:
+    """Alles, was das Bearbeiten-Formular braucht (Design D1-D4)."""
+
+    view: DocumentView
+    # Eingaben des Nutzers (bei Fehlern bleiben sie stehen) und Stand beim Öffnen.
+    form: MetadataForm
+    orig: MetadataForm
+    modified: str | None
+    correspondents: list[str]
+    document_types: list[str]
+    tags: list[tuple[int, str]]
+    # Feld -> Meldung (title, created, correspondent, document_type, tags, asn, __all__).
+    errors: dict[str, str] = dc_field(default_factory=dict)
+    # Feld -> aktueller Paperless-Wert als Anzeige (nur bei Konflikt).
+    conflict: dict[str, str] = dc_field(default_factory=dict)
+    # Anzeige der neu anzulegenden Namen, z. B. "Korrespondent: X", "Tag: Y".
+    new_names: list[str] = dc_field(default_factory=list)
+    needs_confirm_new: bool = False
+
+
+class MetadataError(Exception):
+    """Speichern oder Schreiben in Paperless nicht möglich.
+
+    ``status``: 409 Konflikt, 422 Eingabe/Bestätigung/Feldfehler, 403 Token darf nicht.
+    ``edit`` trägt das Formular für die erneute Anzeige, falls es eines gibt.
+    """
+
+    def __init__(self, status: int, message: str, edit: EditView | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+        self.edit = edit
+
+
+# Paperless-Feldname (400-Antwort) -> Feld des Formulars.
+_PAPERLESS_FIELD_MAP = {
+    "title": "title",
+    "created": "created",
+    "correspondent": "correspondent",
+    "document_type": "document_type",
+    "tags": "tags",
+    "archive_serial_number": "asn",
+    "non_field_errors": "__all__",
+    "__all__": "__all__",
+}
+
+_FORBIDDEN_MESSAGE = "Lectors Paperless-Zugang darf das nicht."
+
+
+def _norm_name(name: str) -> str:
+    return name.strip().casefold()
+
+
+def _split_names(text: str) -> list[str]:
+    """Zerlegt kommagetrennte Namen; leere und (ohne Groß-/Kleinschreibung) doppelte entfallen."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for part in text.split(","):
+        name = part.strip()
+        if name and _norm_name(name) not in seen:
+            seen.add(_norm_name(name))
+            out.append(name)
+    return out
+
+
+def _find_id(names: dict[int, str], name: str) -> int | None:
+    wanted = _norm_name(name)
+    for i, n in names.items():
+        if _norm_name(n) == wanted:
+            return i
+    return None
 
 
 def _select_options_of(definitions: list[dict]) -> dict[int, dict[str, str]]:
@@ -1441,6 +1534,393 @@ class PaperlessSync:
                 await client.set_custom_fields(paperless_id, {field.field_id: value})
                 self.repo.mark_recipient_applied(paperless_id)
         return True
+
+
+    # ---- Metadaten pflegen (Change metadaten-pflege) ----------------------
+
+    @staticmethod
+    def _form_of(
+        doc: PaperlessDocument, corr: dict[int, str], types: dict[int, str]
+    ) -> MetadataForm:
+        return MetadataForm(
+            title=doc.title or "",
+            created=(doc.created or "")[:10],
+            correspondent=(
+                (corr.get(doc.correspondent_id) or f"#{doc.correspondent_id}")
+                if doc.correspondent_id
+                else ""
+            ),
+            document_type=(
+                (types.get(doc.document_type_id) or f"#{doc.document_type_id}")
+                if doc.document_type_id
+                else ""
+            ),
+            tag_ids=list(doc.tag_ids),
+            new_tags="",
+            asn="" if doc.archive_serial_number is None else str(doc.archive_serial_number),
+        )
+
+    async def load_edit_view(self, paperless_id: int) -> EditView | None:
+        """Liest das Dokument für das Bearbeiten-Formular. ``None``: unbekannt/keine Anbindung."""
+        if not self.view_enabled:
+            return None
+        async with self._paperless() as client:
+            try:
+                doc = await client.get_document(paperless_id)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (403, 404):
+                    return None
+                raise
+            corr, types, tags = await asyncio.gather(
+                self._names(
+                    client, "correspondent", [doc.correspondent_id] if doc.correspondent_id else []
+                ),
+                self._names(
+                    client, "document_type", [doc.document_type_id] if doc.document_type_id else []
+                ),
+                self._names(client, "tag", doc.tag_ids),
+            )
+        view = await self.load_document_view(paperless_id)
+        if view is None:
+            return None
+        form = self._form_of(doc, corr, types)
+        return EditView(
+            view=view,
+            form=form,
+            orig=MetadataForm(**{**form.__dict__, "tag_ids": list(form.tag_ids)}),
+            modified=doc.modified,
+            correspondents=sorted(corr.values(), key=str.casefold),
+            document_types=sorted(types.values(), key=str.casefold),
+            tags=sorted(tags.items(), key=lambda t: t[1].casefold()),
+        )
+
+    async def _edit_error(
+        self,
+        paperless_id: int,
+        status: int,
+        message: str,
+        form: MetadataForm,
+        orig: MetadataForm,
+        modified: str | None,
+        *,
+        errors: dict[str, str] | None = None,
+        new_names: list[str] | None = None,
+        needs_confirm_new: bool = False,
+    ) -> MetadataError:
+        """Baut den Fehler samt Formular mit den Eingaben des Nutzers (Stand beim Öffnen)."""
+        try:
+            ev = await self.load_edit_view(paperless_id)
+        except (httpx.HTTPError, PaperlessFieldError):
+            ev = None
+        if ev is not None:
+            ev.form, ev.orig, ev.modified = form, orig, modified
+            ev.errors = errors or {}
+            ev.new_names = new_names or []
+            ev.needs_confirm_new = needs_confirm_new
+        return MetadataError(status, message, ev)
+
+    @staticmethod
+    def _validate_form(form: MetadataForm, orig: MetadataForm) -> dict[str, str]:
+        errors: dict[str, str] = {}
+        if not form.title.strip():
+            errors["title"] = "Der Titel darf nicht leer sein."
+        asn = form.asn.strip()
+        if asn and not (asn.isascii() and asn.isdigit()):
+            errors["asn"] = "Die Archivnummer muss eine ganze Zahl ab 0 sein."
+        created = form.created.strip()
+        if created:
+            try:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", created):
+                    raise ValueError(created)
+                date.fromisoformat(created)
+            except ValueError:
+                errors["created"] = "Bitte ein gültiges Datum angeben (JJJJ-MM-TT)."
+        elif orig.created:
+            errors["created"] = "Das Datum darf nicht leer sein."
+        return errors
+
+    @staticmethod
+    def _changed_fields(form: MetadataForm, orig: MetadataForm) -> list[str]:
+        changed: list[str] = []
+        if form.title.strip() != orig.title.strip():
+            changed.append("title")
+        if form.created.strip() != orig.created.strip():
+            changed.append("created")
+        if _norm_name(form.correspondent) != _norm_name(orig.correspondent):
+            changed.append("correspondent")
+        if _norm_name(form.document_type) != _norm_name(orig.document_type):
+            changed.append("document_type")
+        if set(form.tag_ids) != set(orig.tag_ids) or _split_names(form.new_tags):
+            changed.append("tags")
+        if form.asn.strip() != orig.asn.strip():
+            changed.append("asn")
+        return changed
+
+    @staticmethod
+    def _conflicts(
+        orig: MetadataForm, current: MetadataForm, tag_names: dict[int, str]
+    ) -> dict[str, str]:
+        """Felder, die in Paperless inzwischen anders stehen als beim Öffnen, samt Anzeigewert."""
+        out: dict[str, str] = {}
+        for name in ("title", "created", "correspondent", "document_type", "asn"):
+            if _norm_name(getattr(orig, name)) != _norm_name(getattr(current, name)):
+                out[name] = getattr(current, name) or "–"
+        if set(orig.tag_ids) != set(current.tag_ids):
+            out["tags"] = ", ".join(tag_names.get(t) or f"#{t}" for t in current.tag_ids) or "–"
+        return out
+
+    async def save_metadata(
+        self,
+        paperless_id: int,
+        form: MetadataForm,
+        orig: MetadataForm,
+        modified: str | None,
+        *,
+        confirm_new: bool,
+        user: str | None,
+    ) -> None:
+        """Schreibt die geänderten Kernfelder nach Paperless (Design D2-D4).
+
+        Prüft die Eingabe, bildet den Diff gegen ``orig``, liest das Dokument neu und
+        vergleicht ``modified`` (sonst 409), löst Namen auf, legt bestätigte neue Stammdaten
+        an und sendet nur die geänderten Felder per PATCH. Fehler kommen als ``MetadataError``.
+        """
+        errors = self._validate_form(form, orig)
+        if errors:
+            raise await self._edit_error(
+                paperless_id, 422, "Bitte die markierten Felder prüfen.", form, orig, modified,
+                errors=errors,
+            )  # fmt: skip
+        changed = self._changed_fields(form, orig)
+        if not changed:
+            return
+        try:
+            await self._save_metadata(
+                paperless_id, form, orig, modified, changed, confirm_new=confirm_new
+            )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 403:
+                raise await self._edit_error(
+                    paperless_id, 403, _FORBIDDEN_MESSAGE, form, orig, modified
+                ) from exc
+            raise
+        except PaperlessFieldError as exc:
+            mapped: dict[str, str] = {}
+            for key, msg in exc.errors.items():
+                target = _PAPERLESS_FIELD_MAP.get(key)
+                if target is None:
+                    target, msg = "__all__", f"{key}: {msg}"
+                mapped.setdefault(target, msg)
+            raise await self._edit_error(
+                paperless_id, 422, "Paperless hat die Eingabe abgelehnt.", form, orig, modified,
+                errors=mapped,
+            ) from exc  # fmt: skip
+        log.info(
+            "Metadaten geändert: paperless_id=%s felder=%s nutzer=%s",
+            paperless_id,
+            ",".join(changed),
+            user or "anonym",
+        )
+
+    async def _resolve_name(self, client: PaperlessClient, kind: str, name: str) -> int | None:
+        """Sucht ``name`` ohne Groß-/Kleinschreibung; bei Fehltreffer erst nach einem Neuladen."""
+        found = _find_id(await self._names(client, kind), name)
+        if found is None:
+            self._name_cache.pop(kind, None)
+            found = _find_id(await self._names(client, kind), name)
+        return found
+
+    async def _save_metadata(
+        self,
+        paperless_id: int,
+        form: MetadataForm,
+        orig: MetadataForm,
+        modified: str | None,
+        changed: list[str],
+        *,
+        confirm_new: bool,
+    ) -> None:
+        async with self._paperless() as client:
+            doc = await client.get_document(paperless_id)
+            if doc.modified != modified:
+                corr, types, tags = await asyncio.gather(
+                    self._names(client, "correspondent"),
+                    self._names(client, "document_type"),
+                    self._names(client, "tag", doc.tag_ids),
+                )
+                current = self._form_of(doc, corr, types)
+                # Unveränderte Felder übernehmen den neuen Paperless-Stand; nur die Eingaben
+                # des Nutzers bleiben stehen. Konflikt = vom Nutzer geändert UND in Paperless
+                # inzwischen anders als beim Öffnen.
+                merged = replace(form)
+                if "title" not in changed:
+                    merged.title = current.title
+                if "created" not in changed:
+                    merged.created = current.created
+                if "correspondent" not in changed:
+                    merged.correspondent = current.correspondent
+                if "document_type" not in changed:
+                    merged.document_type = current.document_type
+                if "tags" not in changed:
+                    merged.tag_ids = list(current.tag_ids)
+                    merged.new_tags = ""
+                if "asn" not in changed:
+                    merged.asn = current.asn
+                err = await self._edit_error(
+                    paperless_id, 409,
+                    "Das Dokument wurde in Paperless inzwischen geändert.",
+                    merged, current, doc.modified,
+                )  # fmt: skip
+                if err.edit is not None:
+                    err.edit.conflict = {
+                        k: v
+                        for k, v in self._conflicts(orig, current, tags).items()
+                        if k in changed
+                    }
+                raise err
+
+            if "asn" in changed and form.asn.strip():
+                # Vor dem Anlegen neuer Stammdaten, sonst bleiben sie bei einer Dublette verwaist.
+                if await client.asn_taken(int(form.asn.strip()), paperless_id):
+                    raise await self._edit_error(
+                        paperless_id, 422, "Bitte die markierten Felder prüfen.",
+                        form, orig, modified,
+                        errors={"asn": "Die Archivnummer ist bereits vergeben."},
+                    )  # fmt: skip
+
+            payload: dict[str, object] = {}
+            new_names: list[tuple[str, str, str]] = []  # (Art, Name, Anzeige)
+            corr_id = type_id = None
+            if "correspondent" in changed and form.correspondent.strip():
+                corr_id = await self._resolve_name(client, "correspondent", form.correspondent)
+                if corr_id is None:
+                    name = form.correspondent.strip()
+                    new_names.append(("correspondent", name, f"Korrespondent: {name}"))
+            if "document_type" in changed and form.document_type.strip():
+                type_id = await self._resolve_name(client, "document_type", form.document_type)
+                if type_id is None:
+                    name = form.document_type.strip()
+                    new_names.append(("document_type", name, f"Dokumenttyp: {name}"))
+            tag_ids = list(dict.fromkeys(form.tag_ids))
+            new_tag_names: list[str] = []
+            if "tags" in changed:
+                for name in _split_names(form.new_tags):
+                    tid = await self._resolve_name(client, "tag", name)
+                    if tid is None:
+                        new_tag_names.append(name)
+                        new_names.append(("tag", name, f"Tag: {name}"))
+                    elif tid not in tag_ids:
+                        tag_ids.append(tid)
+
+            if new_names and not confirm_new:
+                raise await self._edit_error(
+                    paperless_id, 422,
+                    "Neue Einträge müssen bestätigt werden.",
+                    form, orig, modified,
+                    new_names=[n[2] for n in new_names], needs_confirm_new=True,
+                )  # fmt: skip
+
+            for kind, name, _ in new_names:
+                try:
+                    if kind == "correspondent":
+                        corr_id = await client.create_correspondent(name)
+                    elif kind == "document_type":
+                        type_id = await client.create_document_type(name)
+                    else:
+                        tag_ids.append(await client.create_tag(name))
+                except PaperlessFieldError as exc:
+                    shown = next(iter(exc.errors.values()), "")
+                    target = "tags" if kind == "tag" else kind
+                    raise await self._edit_error(
+                        paperless_id, 422, "Paperless hat die Eingabe abgelehnt.",
+                        form, orig, modified, errors={target: shown},
+                    ) from exc  # fmt: skip
+                self._name_cache.pop(kind, None)
+
+            if "title" in changed:
+                payload["title"] = form.title.strip()
+            if "created" in changed:
+                payload["created"] = form.created.strip()
+            if "correspondent" in changed:
+                payload["correspondent"] = corr_id if form.correspondent.strip() else None
+            if "document_type" in changed:
+                payload["document_type"] = type_id if form.document_type.strip() else None
+            if "tags" in changed and set(tag_ids) != set(orig.tag_ids):
+                payload["tags"] = tag_ids
+            if "asn" in changed:
+                payload["archive_serial_number"] = (
+                    int(form.asn.strip()) if form.asn.strip() else None
+                )
+            if payload:
+                await client.patch_document(paperless_id, payload)
+
+    async def add_note(self, paperless_id: int, text: str, user: str | None) -> None:
+        """Hängt eine Notiz an das Dokument (Design D5)."""
+        text = text.strip()
+        if not text:
+            raise MetadataError(422, "Die Notiz ist leer.")
+        try:
+            async with self._paperless() as client:
+                await client.add_note(paperless_id, text)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 403:
+                raise MetadataError(403, _FORBIDDEN_MESSAGE) from exc
+            raise
+        log.info("Notiz hinzugefügt: paperless_id=%s nutzer=%s", paperless_id, user or "anonym")
+
+    async def delete_note(self, paperless_id: int, note_id: int, user: str | None) -> None:
+        """Löscht eine Notiz des Dokuments (Design D5)."""
+        try:
+            async with self._paperless() as client:
+                await client.delete_note(paperless_id, note_id)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 403:
+                raise MetadataError(403, _FORBIDDEN_MESSAGE) from exc
+            raise
+        log.info(
+            "Notiz gelöscht: paperless_id=%s notiz=%s nutzer=%s",
+            paperless_id, note_id, user or "anonym",
+        )  # fmt: skip
+
+    async def load_delete_info(self, paperless_id: int) -> tuple[str, bool] | None:
+        """Titel und Hinweis für die Löschrückfrage: hat Lector die Rechnung schon exportiert?"""
+        if not self.view_enabled:
+            return None
+        async with self._paperless() as client:
+            try:
+                doc = await client.get_document(paperless_id)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (403, 404):
+                    return None
+                raise
+        inv = self.repo.get_invoice_by_paperless(paperless_id)
+        exported = inv is not None and (
+            inv.sevdesk_status == SevdeskStatus.EXPORTED or bool(inv.sevdesk_voucher_id)
+        )
+        return doc.title or f"#{doc.id}", exported
+
+    async def delete_document(self, paperless_id: int, user: str | None) -> str:
+        """Verschiebt das Dokument in den Paperless-Papierkorb (Design D6); liefert den Titel.
+
+        Lectors eigene Daten räumt erst der erfolgreiche DELETE ab; bei einem Fehler bleibt
+        alles stehen und die Ausnahme läuft durch.
+        """
+        title = f"#{paperless_id}"
+        try:
+            async with self._paperless() as client:
+                doc = await client.get_document(paperless_id)
+                title = doc.title or title
+                await client.delete_document(paperless_id)
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            if code == 403:
+                raise MetadataError(403, _FORBIDDEN_MESSAGE) from exc
+            if code != 404:
+                raise
+            # Schon weg (z. B. in Paperless gelöscht): wie gelöscht behandeln, Bezüge aufräumen.
+        self.repo.forget_paperless_document(paperless_id)
+        log.info("Dokument gelöscht: paperless_id=%s nutzer=%s", paperless_id, user or "anonym")
+        return title
 
     async def suggest_recipient(self, paperless_id: int) -> RecipientSuggestion | None:
         """KI-Vorschlag für ein einzelnes Dokument; wendet ihn ggf. automatisch an."""

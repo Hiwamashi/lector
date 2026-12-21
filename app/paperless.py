@@ -75,6 +75,8 @@ class PaperlessDocument:
     added: str | None = None
     archive_serial_number: int | None = None
     page_count: int | None = None
+    # Änderungszeitpunkt aus Paperless (ISO-8601, Feld ``modified``); dient der Konflikterkennung.
+    modified: str | None = None
 
 
 @dataclass
@@ -84,6 +86,8 @@ class NoteEntry:
     text: str
     author: str | None
     created: str | None
+    # Notiz-ID aus Paperless (nötig zum Löschen einer einzelnen Notiz).
+    id: int | None = None
 
 
 @dataclass
@@ -121,6 +125,41 @@ class DocumentPage:
 
 class PaperlessError(RuntimeError):
     pass
+
+
+class PaperlessFieldError(PaperlessError):
+    """Paperless lehnt eine Schreibanfrage mit 400 ab; ``errors`` ordnet Feld und Meldung zu.
+
+    Schlüssel ist der Paperless-Feldname (``non_field_errors`` für Allgemeines); bei einer
+    Antwort ohne lesbares JSON steht der Text unter ``__all__``.
+    """
+
+    def __init__(self, errors: dict[str, str]) -> None:
+        self.errors = errors
+        super().__init__("; ".join(f"{k}: {v}" for k, v in errors.items()) or "Ungültige Eingabe")
+
+
+def _field_errors(resp: httpx.Response) -> dict[str, str]:
+    """Liest die Feldfehler einer 400-Antwort (``{"feld": ["meldung"]}``)."""
+    try:
+        data = resp.json()
+    except ValueError:
+        return {"__all__": resp.text[:200]}
+    if not isinstance(data, dict) or not data:
+        return {"__all__": resp.text[:200]}
+    errors: dict[str, str] = {}
+    for key, value in data.items():
+        if isinstance(value, list):
+            value = value[0] if value else ""
+        errors[str(key)] = str(value)
+    return errors
+
+
+def _raise_for_write(resp: httpx.Response) -> None:
+    """400 wird zum Feldfehler, alles andere Fehlerhafte zum ``HTTPStatusError``."""
+    if resp.status_code == 400:
+        raise PaperlessFieldError(_field_errors(resp))
+    resp.raise_for_status()
 
 
 class TooManyHitsError(PaperlessError):
@@ -357,7 +396,44 @@ class PaperlessClient:
             added=item.get("added"),
             archive_serial_number=item.get("archive_serial_number"),
             page_count=item.get("page_count"),
+            modified=item.get("modified"),
         )
+
+    # ---- Metadaten schreiben ---------------------------------------------
+
+    async def patch_document(self, doc_id: int, payload: dict) -> PaperlessDocument:
+        """Ändert Metadaten per PATCH; 400 wird zu ``PaperlessFieldError``."""
+        resp = await self._client.patch(f"/api/documents/{doc_id}/", json=payload)
+        _raise_for_write(resp)
+        return self._to_document(resp.json())
+
+    async def _create_named(self, path: str, name: str) -> int:
+        # matching_algorithm 0 = "None": Paperless soll das Neue nicht automatisch zuweisen.
+        resp = await self._client.post(path, json={"name": name, "matching_algorithm": 0})
+        _raise_for_write(resp)
+        return int(resp.json()["id"])
+
+    async def create_correspondent(self, name: str) -> int:
+        return await self._create_named("/api/correspondents/", name)
+
+    async def create_document_type(self, name: str) -> int:
+        return await self._create_named("/api/document_types/", name)
+
+    async def create_tag(self, name: str) -> int:
+        return await self._create_named("/api/tags/", name)
+
+    async def asn_taken(self, asn: int, exclude_id: int) -> bool:
+        """True, wenn ein anderes Dokument die Archivnummer ``asn`` trägt."""
+        resp = await self._client.get(
+            "/api/documents/", params={"archive_serial_number": asn, "page_size": 1}
+        )
+        resp.raise_for_status()
+        return any(item.get("id") != exclude_id for item in resp.json().get("results", []))
+
+    async def delete_document(self, doc_id: int) -> None:
+        """Löscht das Dokument (Paperless legt es in den Papierkorb)."""
+        resp = await self._client.delete(f"/api/documents/{doc_id}/")
+        resp.raise_for_status()
 
     # ---- Custom Fields ---------------------------------------------------
 
@@ -454,6 +530,10 @@ class PaperlessClient:
         resp = await self._client.post(f"/api/documents/{doc_id}/notes/", json={"note": note})
         resp.raise_for_status()
 
+    async def delete_note(self, doc_id: int, note_id: int) -> None:
+        resp = await self._client.delete(f"/api/documents/{doc_id}/notes/", params={"id": note_id})
+        resp.raise_for_status()
+
     async def get_notes(self, doc_id: int) -> list[str]:
         """Liest die Texte aller Notizen eines Dokuments (z. B. für idempotenten Rückschrieb)."""
         resp = await self._client.get(f"/api/documents/{doc_id}/notes/")
@@ -481,6 +561,7 @@ class PaperlessClient:
                     text=str(n.get("note") or ""),
                     author=_note_author(n.get("user")),
                     created=n.get("created"),
+                    id=int(n["id"]) if n.get("id") is not None else None,
                 )
             )
         return entries

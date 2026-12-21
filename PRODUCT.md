@@ -29,7 +29,7 @@ sofort was, warum und in welchem Schritt.
 ## Positioning
 
 Lector ist die einzige Oberfläche im Alltag mit Dokumenten, Paperless-ngx ist das Backend.
-Pflege und Sonderfälle bleiben vorerst bei Paperless. Der Kern bleibt ein Veredelungsschritt vor Paperless: Lector verbessert die
+Der Kern bleibt ein Veredelungsschritt vor Paperless: Lector verbessert die
 Texterkennung schwieriger Vorlagen (schlechte Scans, Fotos, gemischte Formate), bei der die
 eingebaute Tesseract-OCR an Grenzen stößt. Die OCR-Engine ist über ein Adapter-Interface
 austauschbar.
@@ -37,19 +37,18 @@ austauschbar.
 Daneben zeigt Lector Paperless-Dokumente, damit man für den Alltag nicht zwischen den Systemen
 wechseln muss. Die Grenze:
 
-- **Lesend:** Vorschau, Metadaten (Titel, Korrespondent, Dokumenttyp, Datum, Tags, Custom
-  Fields, Archivnummer) und Notizen.
+- **Lesend:** Vorschau, Custom Fields außer Lectors eigenen, Archivdaten und Notizen (Notizen lassen sich ebenfalls hinzufügen und löschen).
 - **Bearbeitbar, nur soweit es zu Lector-Abläufen gehört:** Empfänger, Rechnungsdaten (Betrag,
   IBAN, Verwendungszweck, „überwiesen“) und der SevDesk-Export.
-- **Bleibt in Paperless:** Regeln, Berechtigungen und die Klassifizierung per Regel. Tags, Korrespondenten
-  und Dokumenttypen bleiben vorerst in Paperless; ihre Pflege ist mit `metadaten-pflege` (geplant) vorgesehen.
-  Klassifizierung im Sinn von Dokumenttyp, Tags und Korrespondent macht Lector nicht.
+- **Bearbeitbar seit `metadaten-pflege`:** Titel, Datum, Korrespondent, Dokumenttyp, Tags, Archivnummer
+  und Notizen. Neue Stammdaten entstehen beim Bearbeiten, ohne automatische Zuordnung. Dokumente wandern
+  in den Papierkorb von Paperless.
+- **Bleibt in Paperless:** Umbenennen, Zusammenführen und Löschen von Stammdaten (das Zusammenführen folgt mit
+  `korrespondenten-zusammenfuehren`), Custom Fields außer Lectors eigenen, Regeln und Berechtigungen.
+  Klassifizierung per Regel macht Lector nicht.
 
 Im Einsatz (Change `dokument-archiv`, archiviert): ein Archiv, das alle Paperless-Dokumente lesend durchsuchbar macht,
-nicht nur die von Lector verarbeiteten. Die Grenze oben ändert der Change `metadaten-pflege` (geplant): Lector soll
-dann Titel, Datum, Korrespondent, Dokumenttyp, Tags, Archivnummer und Notizen bearbeiten, neue Stammdaten beim
-Bearbeiten anlegen, Dokumente in den Papierkorb verschieben und Korrespondenten mit KI-Unterstützung zusammenführen.
-Bis dahin gilt die Grenze oben.
+nicht nur die von Lector verarbeiteten. Mit dem Change `metadaten-pflege` (umgesetzt, Rollout ausstehend) ändert sich die Grenze: Lector bearbeitet Titel, Datum, Korrespondent, Dokumenttyp, Tags, Archivnummer und Notizen, legt neue Stammdaten beim Bearbeiten an und verschiebt Dokumente in den Papierkorb von Paperless. Das Zusammenführen von Korrespondenten folgt mit `korrespondenten-zusammenfuehren`.
 
 Hinweis zur Sichtbarkeit: Die Dokumentansicht zeigt jedes Dokument, das Lectors Paperless-Token
 lesen darf. Bei `AUTH_MODE=paperless` sehen damit alle angemeldeten Nutzer alle diese Dokumente,
@@ -72,8 +71,7 @@ nicht nur die von Lector verarbeiteten. Eine Freigabe pro Dokument gibt es nicht
      wechseln. Braucht nur die Paperless-Anbindung (`PAPERLESS_URL` und Token), nicht
      `FEATURE_PAPERLESS_SYNC`.
 - Die meiste Zeit arbeitet Lector unbeobachtet. Die UI ist Kontroll- und Nacharbeitsinstrument
-  und, seit der Dokumentansicht, der Ort für den Alltag mit Paperless-Dokumenten. Pflege und
-  Sonderfälle bleiben vorerst bei Paperless.
+  und, seit der Dokumentansicht, der Ort für den Alltag mit Paperless-Dokumenten. Metadaten pflegt Lector seit `metadaten-pflege` selbst; Regeln und Berechtigungen bleiben bei Paperless.
 
 ## Capabilities and Constraints
 
@@ -92,7 +90,7 @@ nicht nur die von Lector verarbeiteten. Eine Freigabe pro Dokument gibt es nicht
   Node-Buildchain, keine CDN-Abhängigkeiten zur Laufzeit.
 - Oberflächensprache Deutsch.
 - Explizit ausgeschlossen: automatische Klassifizierung im Sinn von Dokumenttyp, Tags und
-  Korrespondent (bleibt bei Paperless; Korrigieren von Hand folgt mit `metadaten-pflege`) und
+  Korrespondent (bleibt bei Paperless; Bearbeiten von Hand ist mit `metadaten-pflege` umgesetzt, ohne automatische Zuordnung) und
   eigenes Scannen.
 - Inhaltliche Auswertung nur für Lector-eigene Abläufe: Zahldaten für den GiroCode
   (deterministisch aus E-Rechnungen, heuristisch aus dem OCR-Text, vom Nutzer korrigierbar),
@@ -125,10 +123,7 @@ nicht nur die von Lector verarbeiteten. Eine Freigabe pro Dokument gibt es nicht
    Erfolg mit einem Blick und drängt sich nicht auf.
 2. **Fehler sind erklärbar.** Wenn etwas hängt oder scheitert, zeigt die UI Schritt, Grund
    und nächsten Retry — ohne Logs auf dem NAS lesen zu müssen.
-3. **Lector ist die einzige Oberfläche im Alltag, Paperless ist das Backend.** Lector zeigt
-   Paperless-Dokumente lesend und bearbeitet nur, was zu Lector-Abläufen gehört. Tags,
-   Korrespondenten, Dokumenttypen, Regeln und Berechtigungen bleiben vorerst in Paperless;
-   die Pflege von Metadaten folgt mit `metadaten-pflege` (geplant).
+3. **Lector ist die einzige Oberfläche im Alltag, Paperless ist das Backend.** Lector zeigt Paperless-Dokumente und bearbeitet, was zu Lector-Abläufen gehört. Titel, Datum, Korrespondent, Dokumenttyp, Tags, Archivnummer und Notizen pflegt Lector seit `metadaten-pflege`. Regeln und Berechtigungen bleiben in Paperless.
 4. **Deterministisch vor clever.** Erkennung und Routing sind nachvollziehbar; nichts wird
    geraten.
 5. **Für Fremde betreibbar.** Konfiguration und UI setzen kein Wissen über das

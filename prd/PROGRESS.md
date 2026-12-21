@@ -3,7 +3,7 @@
 > Fortlaufend gepflegter Stand der MVP-Umsetzung (siehe `PRD_Lector.md`).
 > Legende: ✅ umgesetzt · 🚧 in Arbeit · ⬜ offen
 
-**Stand:** 2026-11-17
+**Stand:** 2026-12-21
 
 ## Getroffene Entscheidungen (vormals offene Fragen)
 
@@ -1203,6 +1203,28 @@ Rollout an.
 
 **Rollout (2026-12-21):** Image aus Merge `3a6b985` (PR #39) läuft. Archiv mit 1653 Dokumenten,
 Suche mit Zeitraum, Seitenleiste mit Vorschau sowie Hell- und Dunkelmodus geprüft. Fast alle
-Dokumente stammen aus Lector-Vorgängen (Hinweis „Aus Lector“). Offene Kleinigkeiten der Darstellung:
-Auf Handybreite ragt die Korrespondenten-Auswahl über den Rand, die Tabelle scrollt seitlich, und auf
-breiten Fenstern ist die Titelspalte zugunsten der Tags zu schmal.
+Dokumente stammen aus Lector-Vorgängen (Hinweis „Aus Lector“). Die beiden Darstellungsfehler sind behoben (PR #41, Commit `d4d075b`): Auf Handybreite ragte die Korrespondenten-Auswahl über den Rand und die Tabelle scrollte seitlich; auf breiten Fenstern war die Titelspalte zugunsten der Tags zu schmal.
+
+## Zusatz-Feature: Metadaten-Pflege (metadaten-pflege) — umgesetzt, Rollout ausstehend
+
+Lector bearbeitet in der Dokumentansicht Titel, Datum, Korrespondent, Dokumenttyp, Tags und Archivnummer (ASN) eines Paperless-Dokuments. Notizen lassen sich hinzufügen und löschen, Dokumente in den Papierkorb von Paperless verschieben. Neue Stammdaten entstehen beim Bearbeiten ohne automatische Zuordnung. Parallele Änderungen in Paperless erkennt Lector über den Änderungszeitpunkt und speichert dann nicht. Grenze in `PRODUCT.md`. Change: `openspec/changes/metadaten-pflege/`. Doku: `feature-documentation/paperless-integration/metadaten-pflege.md`.
+
+Datenbank: neue Spalte `documents.paperless_deleted_at` (nullable, per ALTER TABLE beim Start), neues Ereignis `paperless_deleted`. Ältere Versionen ignorieren die Spalte. Rollback über das vorherige Image.
+
+| Feature | Status |
+|---|---|
+| Felder bearbeiten, nur geänderte Felder per PATCH (`save_metadata`) | ✅ |
+| Konflikterkennung über `modified` (409 mit aktuellem Stand) | ✅ |
+| Neue Stammdaten anlegen ohne Zuordnung (`matching_algorithm` 0), Hervorhebung im Formular | ✅ |
+| Notizen hinzufügen und löschen mit Rückfrage | ✅ |
+| Löschen in den Papierkorb, lokale Bezüge aufräumen (`forget_paperless_document`), Dublettenprüfung ignoriert gelöschte Vorgänge | ✅ |
+| Routen `/paperless/{id}/metadaten`, `/notizen`, `/loeschen` nur mit Paperless-Anbindung | ✅ |
+| Abgleich der Doku mit dem Code und Testlauf: pytest 1275 grün, `ruff check` sauber; Review-Befunde (Refresh nach Formularfehler, Konflikt nur für geänderte Felder, ASN-Vorabprüfung, 404 beim Löschen, Datumsformat) behoben | ✅ |
+| Rollout (Merge, Image-Build, Komodo); Token-Rechte und Paperless-Version am NAS prüfen | offen |
+| Sichtprüfung im Browser: Bearbeiten-Modus, Tag-Filter, Rückfragen, Hell/Dunkel, Handybreite | offen |
+
+Offen und bewusst nicht umgesetzt:
+
+- Umbenennen, Löschen und Zusammenführen von Stammdaten. Das Zusammenführen folgt mit `korrespondenten-zusammenfuehren`.
+- Custom Fields außer Lectors eigenen bleiben lesend. Regeln und Berechtigungen bleiben in Paperless.
+- Papierkorb: Paperless leert ihn nach `PAPERLESS_EMPTY_TRASH_DELAY` Tagen (Standard 30). Fehlerverhalten im Schreibpfad steht in der Feature-Doku.

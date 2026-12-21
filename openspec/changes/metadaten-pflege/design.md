@@ -49,8 +49,9 @@ gesendet, aber nur, wenn sie sich geändert haben. Antwort wie bei den übrigen 
 
 **D3 – Konfliktprüfung über `modified`.** `PaperlessDocument` bekommt `modified`. Vor dem PATCH
 liest Lector das Dokument neu. Weicht `modified` vom Formularwert ab, antwortet Lector mit 409:
-Formular mit dem neuen Stand, die Eingaben des Nutzers bleiben stehen, je abweichendem Feld
-„in Paperless jetzt: …“. Das neue `modified` steckt im Formular, sodass ein zweites Speichern
+Felder, die der Nutzer nicht geändert hat, übernehmen den neuen Paperless-Stand; nur seine
+geänderten Felder behalten die Eingabe und zeigen bei Abweichung „in Paperless jetzt: …“. Das
+neue `modified` steckt im Formular, sodass ein zweites Speichern nur die markierten Felder
 bewusst überschreibt. Paperless kennt kein If-Match, ein Restrisiko zwischen Lesen und PATCH
 bleibt (Sekundenbruchteile). Der Diff aus D2 verkleinert es zusätzlich.
 
@@ -63,7 +64,7 @@ Liste. Unbekannte Namen legt Lector per `POST /api/{correspondents,document_type
 `matching_algorithm: 0` (Keine) an. Danach macht Lector den Cache der Art ungültig. Das JS
 markiert Namen, die nicht in der Datalist stehen, als „neu“. Ohne JS zeigt der Server bei
 unbekannten Namen erst eine Bestätigung (422 mit Hinweis „wird neu angelegt“ und einem
-Häkchen `neu_bestaetigt`). Anlegen und PATCH sind nicht transaktional. Schlägt der PATCH
+Häkchen `neu_bestaetigt`). Ist die ASN geändert, prüft Lector vor dem Anlegen, ob ein anderes Dokument sie trägt (`asn_taken`), und bricht dann mit Feldfehler ab, ohne etwas anzulegen. Anlegen und PATCH sind nicht transaktional. Schlägt der PATCH
 nach dem Anlegen fehl, bleibt der neue Eintrag in Paperless bestehen. Das ist harmlos, weil
 er ohne Zuordnung angelegt wurde.
 
@@ -75,7 +76,8 @@ JS übernimmt das eine Bestätigungsseite, wie bei den übrigen Rückfragen (`as
 **D6 – Löschen.** `POST /paperless/{id}/loeschen` mit `bestaetigt=1`. Ohne diesen Wert liefert
 Lector die Rückfrage mit dem Titel und dem Hinweis auf den Papierkorb. Eine Titeleingabe wie im
 Fork verlangen wir nicht: Lector hat einen Nutzer, und der Papierkorb hält das Dokument
-30 Tage. `DELETE /api/documents/{id}/` verschiebt in den Papierkorb. Erst nach Erfolg räumt
+30 Tage. `DELETE /api/documents/{id}/` verschiebt in den Papierkorb. Antwortet Paperless mit 404,
+gilt das Dokument als bereits gelöscht. Erst nach Erfolg (oder 404) räumt
 Lector auf, in einer Transaktion:
 - `paperless_invoices` und abhängige Zeilen (`invoice_events`, `invoice_voucher_matches`)
   zu dieser `paperless_id` löschen.

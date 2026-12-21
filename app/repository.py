@@ -102,7 +102,7 @@ _DOC_COLUMNS = (
     "total_pages, processed_pages, attempt_count, next_retry_at, error_message, "
     "output_path, page_limit_approved, created_at, started_at, finished_at, "
     "output_hash, original_path, consumed_at, paperless_id, paperless_link, "
-    "paperless_checked_at"
+    "paperless_checked_at, paperless_deleted_at"
 )
 
 
@@ -158,6 +158,7 @@ def _row_to_document(row: sqlite3.Row) -> Document:
         paperless_id=row["paperless_id"],
         paperless_link=PaperlessLink(row["paperless_link"]) if row["paperless_link"] else None,
         paperless_checked_at=_parse_dt(row["paperless_checked_at"]),
+        paperless_deleted_at=_parse_dt(row["paperless_deleted_at"]),
     )
 
 
@@ -375,11 +376,15 @@ class Repository:
         return {int(r["paperless_id"]): int(r["document_id"]) for r in rows}
 
     def find_by_hash_active(self, file_hash: str) -> Document | None:
-        """Findet ein nicht endgültig fehlgeschlagenes Dokument mit gleichem Hash."""
+        """Findet ein nicht endgültig fehlgeschlagenes Dokument mit gleichem Hash.
+
+        In Paperless gelöschte Vorgänge zählen nicht: Dieselbe Datei läuft erneut durch.
+        """
         with self._lock:
             row = self._conn.execute(
                 f"SELECT {_DOC_COLUMNS} FROM documents "
-                "WHERE file_hash = ? AND status != ? ORDER BY id DESC LIMIT 1",
+                "WHERE file_hash = ? AND status != ? AND paperless_deleted_at IS NULL "
+                "ORDER BY id DESC LIMIT 1",
                 (file_hash, DocStatus.FAILED),
             ).fetchone()
         return _row_to_document(row) if row else None
@@ -554,6 +559,65 @@ class Repository:
                 params,
             ).fetchall()
         return [_row_to_document(r) for r in rows]
+
+    def forget_paperless_document(self, paperless_id: int) -> int:
+        """Räumt Lectors Bezüge auf ein in Paperless gelöschtes Dokument auf (eine Transaktion).
+
+        Löscht die Rechnung samt abhängiger Zeilen (Verlauf, Beleg-Zuordnungen) und den
+        Empfänger-Cache. Vorgänge mit dieser Paperless-ID werden als gelöscht markiert und
+        bekommen ein Ereignis; die paperless_id bleibt stehen. Rückgabe: Anzahl markierter
+        Vorgänge.
+        """
+        with self._lock:
+            try:
+                invoice_ids = [
+                    r["id"]
+                    for r in self._conn.execute(
+                        "SELECT id FROM paperless_invoices WHERE paperless_id = ?",
+                        (paperless_id,),
+                    )
+                ]
+                for invoice_id in invoice_ids:
+                    self._conn.execute(
+                        "DELETE FROM invoice_events WHERE invoice_id = ?", (invoice_id,)
+                    )
+                    self._conn.execute(
+                        "DELETE FROM invoice_voucher_matches WHERE invoice_id = ?", (invoice_id,)
+                    )
+                    self._conn.execute("DELETE FROM paperless_invoices WHERE id = ?", (invoice_id,))
+                self._conn.execute(
+                    "DELETE FROM document_recipients WHERE paperless_id = ?", (paperless_id,)
+                )
+                doc_ids = [
+                    r["id"]
+                    for r in self._conn.execute(
+                        "SELECT id FROM documents WHERE paperless_id = ?", (paperless_id,)
+                    )
+                ]
+                for doc_id in doc_ids:
+                    self._conn.execute(
+                        "UPDATE documents SET paperless_deleted_at = datetime('now') WHERE id = ?",
+                        (doc_id,),
+                    )
+                    self._conn.execute(
+                        "INSERT INTO document_events (document_id, event_type, message) "
+                        "VALUES (?, ?, ?)",
+                        (
+                            doc_id,
+                            EventType.PAPERLESS_DELETED.value,
+                            f"In Paperless gelöscht (Paperless-ID {paperless_id})",
+                        ),
+                    )
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+        for invoice_id in invoice_ids:
+            self._notify_invoice(invoice_id)
+        for doc_id in doc_ids:
+            self._notify(doc_id)
+        self.notify_recipient(paperless_id)
+        return len(doc_ids)
 
     def paperless_id_taken(self, paperless_id: int, *, exclude_document_id: int) -> bool:
         """Ob die Paperless-ID bereits einem anderen Vorgang zugeordnet ist."""
