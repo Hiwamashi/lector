@@ -293,6 +293,11 @@ class Repository:
         """Signalisiert der UI eine Änderung an der Empfänger-Übersicht (SSE-Token)."""
         self._emit(f"rec:{paperless_id}")
 
+    def notify_paperless(self, paperless_id: int) -> None:
+        """Signalisiert eine Änderung am Paperless-Dokument (Metadaten, Notiz, Löschen) als
+        SSE-Token ``pl:<id>`` (Change app-schnittstelle-alltag D8)."""
+        self._emit(f"pl:{paperless_id}")
+
     def notify_batch(self) -> None:
         """Signalisiert der UI den Fortschritt des KI-Batch-Laufs (SSE-Token)."""
         self._emit("batch:recipient")
@@ -1160,9 +1165,13 @@ class Repository:
         descending: bool = True,
         limit: int = 200,
         offset: int = 0,
+        paid: bool | None = None,
     ) -> list[PaperlessInvoice]:
         clauses: list[str] = []
         params: list[object] = []
+        if paid is not None:
+            clauses.append("paid = ?")
+            params.append(1 if paid else 0)
         if sevdesk_status:
             clauses.append("sevdesk_status = ?")
             params.append(sevdesk_status.value)

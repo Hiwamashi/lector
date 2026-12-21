@@ -1228,3 +1228,30 @@ Offen und bewusst nicht umgesetzt:
 - Umbenennen, Löschen und Zusammenführen von Stammdaten. Das Zusammenführen folgt mit `korrespondenten-zusammenfuehren`.
 - Custom Fields außer Lectors eigenen bleiben lesend. Regeln und Berechtigungen bleiben in Paperless.
 - Papierkorb: Paperless leert ihn nach `PAPERLESS_EMPTY_TRASH_DELAY` Tagen (Standard 30). Fehlerverhalten im Schreibpfad steht in der Feature-Doku.
+
+## Zusatz-Feature: App-Schnittstelle für den Alltag (app-schnittstelle-alltag) — umgesetzt, Rollout ausstehend
+
+Die App-Schnittstelle unter `/api/v1/` bekommt die Paperless- und Rechnungsfunktionen für den Alltag: Funktionsauskunft (`GET /api/v1/features`), Archiv und Dokumentansicht mit Vorschau und Original, Metadaten-Pflege, Notizen, Löschen, Empfänger einschließlich KI-Vorschlag, Rechnungsliste und -detail mit Zahldaten, „überwiesen“ sowie SevDesk-Export und Belegabgleich. Dazu kommen ein optionales `details`-Objekt im Fehlerformat, 502 `paperless_unavailable` bei Paperless-Ausfall, 404 `feature_disabled` und das SSE-Token `pl:<id>`. Die Fachlogik bleibt in `PaperlessSync`; die Routen übersetzen nur.
+
+Change: `openspec/changes/app-schnittstelle-alltag/`. Doku: `feature-documentation/app-schnittstelle.md`.
+
+| Feature | Status |
+|---|---|
+| Fehlerformat um `details`, 502 `paperless_unavailable` und 500 `internal_error` unter `/api/` (`app/api.py`) | ✅ |
+| `GET /api/v1/features` und Bereichs-Abhängigkeiten mit 404 `feature_disabled` | ✅ |
+| Dateihilfen nach `app/dateiauslieferung.py` ausgelagert | ✅ |
+| Archiv, Stammdaten, Dokumentansicht, Vorschau und Original (`app/api_paperless.py`) | ✅ |
+| Metadaten-PATCH mit Fehlerabbildung (403, 409, 422) | ✅ |
+| Notizen anlegen und löschen, Dokument löschen | ✅ |
+| Empfänger: Liste, Setzen, KI-Vorschlag | ✅ |
+| Rechnungen: Liste, Detail, Zahldaten, „überwiesen“ (`app/api_invoices.py`) | ✅ |
+| Rechnungen: SevDesk-Export, Belegabgleich, Stand und Abruf | ✅ |
+| SSE-Token `pl:<id>` über `Repository.notify_paperless` bei Metadaten, Notiz und Löschen | ✅ |
+| Doku `feature-documentation/app-schnittstelle.md` (Endpunkte, Beispiele, Fehlercodes) | ✅ |
+| Gesamte Suite (1373 grün), `ruff` sauber, Review des Diffs; Befunde behoben (Filter „offen“ vor der 200er-Grenze, GiroCode-Text nur bei zulässigem Betrag in EUR, `orig` beim PATCH vollständig, öffentliche `master_data()`, 404 für unbekanntes Dokument) | ✅ |
+| Rollout per Komodo und Stichprobe im Container (Task 4.3) | offen |
+
+Offen und bewusst nicht entschieden:
+
+- `error_message` und `review_reason` im Rechnungsdetail gehen unmaskiert hinaus, wie im Web für denselben angemeldeten Nutzer (entschieden 2026-12-21).
+- Empfänger-Änderungen melden sich weiter mit `rec:<id>` (Paperless-ID); `pl:<id>` kommt von Metadaten, Notizen und Löschen.

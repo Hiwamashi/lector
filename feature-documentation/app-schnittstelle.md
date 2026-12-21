@@ -1,12 +1,14 @@
 # App-Schnittstelle — JSON-REST-API
 
-**Module:** `app/api.py` (Routen, Fehlerformat, Ausgabemodelle, Plattform-Anmeldung der App), `app/auth.py` (Zugangsschlüssel, Bearer-Token-Weiche), `app/main.py` (gemeinsamer Kern: `authenticate`, `accept_uploads`, `UploadOutcome`)
+**Module:** `app/api.py` (Routen, Fehlerformat, Ausgabemodelle, Funktionsauskunft, Plattform-Anmeldung der App), `app/api_paperless.py` (Archiv, Paperless-Dokumente, Pflege, Empfänger), `app/api_invoices.py` (Rechnungen, SevDesk), `app/dateiauslieferung.py` (Vorschau und Original), `app/auth.py` (Zugangsschlüssel, Bearer-Token-Weiche), `app/main.py` (gemeinsamer Kern: `authenticate`, `accept_uploads`, `UploadOutcome`; Einhängen der Router)
 
 ## Zweck und Abgrenzung
 
 Die REST-API (`/api/v1/`) liefert dieselben Daten und Aktionen wie die Weboberfläche, maschinenlesbar als JSON. Die Schnittstelle ist ausdrücklich **nicht für Browser anderer Herkunft** gedacht (kein CORS). Sie dient der iOS-App über `Authorization: Bearer`-Token und läuft im Container auf demselben uvicorn-Prozess wie die HTML-Routen.
 
 Anmeldung, Upload und Entscheidungen (Freigabe/Verwerfen) teilen ihren Kern mit den HTML-Routen statt ihn zu duplizieren. Das Modul `app/api.py` ist eine dünne Schicht: kein neuer Geschäftscode, keine Schemaänderung, keine neuen Abhängigkeiten.
+
+Die Paperless- und Rechnungsendpunkte liegen in `app/api_paperless.py` und `app/api_invoices.py`; `app/main.py` hängt alle drei Router ein. Die Fachlogik bleibt in `PaperlessSync` und `Repository`; die Routen übersetzen nur Anfrage und Antwort. Die Bereiche `archive`, `invoices`, `recipients`, `recipient_suggestions` und `sevdesk` lassen sich pro Installation abschalten (siehe Funktionsauskunft).
 
 ## Endpunkte
 
@@ -29,6 +31,37 @@ Ohne Anmeldung erreichbar. Antwort (200):
 Die Antwort nennt im Modus `oidc` weder Aussteller noch Client-Kennung der Plattform-Anmeldung.
 
 Die Route liegt bewusst nicht unter `/api/v1/`. Nur so kann die App die Schnittstellenversion erfragen, bevor sie weiß, welche sie sprechen muss.
+
+### Funktionsauskunft
+
+```
+GET /api/v1/features
+Authorization: Bearer <token>
+```
+
+Antwort (200), Beispielwerte:
+
+```json
+{
+  "archive": true,
+  "invoices": true,
+  "recipients": false,
+  "recipient_suggestions": false,
+  "sevdesk": false
+}
+```
+
+Jeder Schlüssel ist ein Bereich; sein Wert kommt aus einer Eigenschaft von `PaperlessSync` (`feature_flags` in `app/api.py`):
+
+| Bereich | Eigenschaft in `PaperlessSync` | Gilt für |
+|---|---|---|
+| `archive` | `view_enabled` | Archiv, Stammdaten, Dokumentansicht, Vorschau, Pflege (Metadaten, Notizen, Löschen) |
+| `invoices` | `enabled` | Rechnungsliste, Rechnungsdetail, Zahldaten, „überwiesen“ |
+| `recipients` | `recipient_enabled` | Empfängerliste, Empfänger setzen |
+| `recipient_suggestions` | `recipient_llm_enabled` | KI-Vorschlag für Empfänger |
+| `sevdesk` | `sevdesk_enabled` | SevDesk-Export, Belegabgleich, SevDesk-Stand |
+
+Die Route `/api/v1/features` selbst hängt an keinem Bereich. Eine Route eines abgeschalteten Bereichs antwortet mit 404 `feature_disabled` (Meldung: „Diese Funktion ist nicht eingerichtet.“), ohne Paperless zu fragen.
 
 ### Anmeldung
 
@@ -324,6 +357,419 @@ Eine hochgeladene Datei läuft ab sofort durch die bestehende Verarbeitungs-Pipe
 | 401 | `not_authenticated` | Sitzung fehlerhaft oder abgelaufen |
 | 422 | `invalid_request` | Anfrage-Format ungültig (z. B. kein `multipart/form-data`) |
 
+### Archiv und Paperless-Dokumente
+
+Die Routen dieses Abschnitts verlangen den Bereich `archive`; ohne ihn antworten sie mit 404 `feature_disabled`. Ausnahme: das Original eines Vorgangs (unten). Datumswerte gehen als `YYYY-MM-DD` hinaus, Zeitpunkte als UTC mit `Z`. Alle Routen dieses Abschnitts (außer dem Original) fragen Paperless ab; scheitert die Abfrage, antworten sie mit 502 `paperless_unavailable` (siehe Fehlerformat).
+
+#### Archivliste
+
+```
+GET /api/v1/archive?q=<Text>&correspondent=<id>&document_type=<id>&tag=<id>&from=<YYYY-MM-DD>&to=<YYYY-MM-DD>&sort=<Sortierung>&page=<Seite>
+Authorization: Bearer <token>
+```
+
+**Parameter** (alle optional; ungültige Werte gelten als nicht gesetzt, nicht als Fehler):
+
+- `q`: Volltextsuche in Paperless.
+- `correspondent`, `document_type`: Paperless-Kennung des Korrespondenten bzw. Dokumenttyps (ganze Zahl ab 1).
+- `tag`: wiederholbar (`tag=3&tag=7`), je Paperless-Kennung eines Tags.
+- `from`, `to`: Datum, das genau `YYYY-MM-DD` entspricht und gültig ist.
+- `sort`: `-created` (Standard), `created`, `-added`, `title`.
+- `page`: Seitennummer; fehlt sie oder ist sie ungültig, gilt Seite 1.
+
+Antwort (200), gekürzt. Werte sind Beispiele:
+
+```json
+{
+  "rows": [
+    {
+      "paperless_id": 1234,
+      "title": "Beispieltitel",
+      "correspondent": "Beispiel GmbH",
+      "document_type": "Rechnung",
+      "tags": ["Steuer"],
+      "document_date": "2026-11-30",
+      "lector_document_id": 42
+    }
+  ],
+  "count": 1653,
+  "page": 1,
+  "total_pages": 34,
+  "filters": {
+    "q": null,
+    "correspondent": null,
+    "document_type": null,
+    "tag_ids": [],
+    "from": null,
+    "to": null,
+    "sort": "-created"
+  }
+}
+```
+
+`filters` nennt die tatsächlich wirksamen Filter. Der Schlüssel heißt in der Antwort `from` bzw. `to`. `lector_document_id` ist `null`, wenn zu dem Dokument kein Lector-Vorgang existiert.
+
+**Fehler:** 404 `feature_disabled`, 502 `paperless_unavailable`.
+
+#### Stammdaten
+
+```
+GET /api/v1/masterdata
+Authorization: Bearer <token>
+```
+
+Antwort (200): drei Listen mit `{ "id": <Zahl>, "name": "<Text>" }` je Eintrag, nach Name sortiert (ohne Groß-/Kleinschreibung): `correspondents`, `document_types`, `tags`. Die Namen kommen aus dem Zwischenspeicher der Namenslisten von `PaperlessSync`.
+
+**Fehler:** 404 `feature_disabled`, 502 `paperless_unavailable`.
+
+#### Dokumentansicht
+
+```
+GET /api/v1/paperless/{paperless_id}
+Authorization: Bearer <token>
+```
+
+Antwort (200), gekürzt. Werte sind Beispiele:
+
+```json
+{
+  "paperless_id": 1234,
+  "title": "Beispieltitel",
+  "correspondent": "Beispiel GmbH",
+  "document_type": "Rechnung",
+  "created": "2026-11-30",
+  "added": "2026-12-01",
+  "archive_serial_number": null,
+  "page_count": 2,
+  "tags": ["Steuer"],
+  "custom_fields": [{ "name": "Beispielfeld", "value": "Beispielwert" }],
+  "notes": [
+    { "id": 7, "text": "Beispielnotiz", "author": "sascha", "created": "2026-12-02T09:00:00Z" }
+  ],
+  "modified": "<Änderungszeitpunkt aus Paperless>",
+  "metadata": {
+    "title": "Beispieltitel",
+    "created": "2026-11-30",
+    "correspondent": "Beispiel GmbH",
+    "document_type": "Rechnung",
+    "tag_ids": [5],
+    "asn": null
+  },
+  "recipient": { "field_present": true, "options": ["Max Mustermann"], "current": null },
+  "invoice_id": null,
+  "lector_document_id": 42
+}
+```
+
+- `modified`: Änderungszeitpunkt aus Paperless. Die App gibt ihn beim Speichern unverändert zurück (Konfliktschutz, siehe PATCH).
+- `metadata`: Stand der bearbeitbaren Kernfelder. Er dient beim Speichern als `orig`.
+- `recipient`: `field_present` zeigt, ob das Empfängerfeld in Paperless existiert; `options` sind die wählbaren Bezeichnungen.
+- `invoice_id`: Kennung der Rechnung in Lector, falls das Dokument eine ist; sonst `null`.
+
+**Fehler:** 404 `not_found` (Meldung „Dokument nicht gefunden.“), 404 `feature_disabled`, 422 `invalid_request` (Kennung kein Ganzzahl), 502 `paperless_unavailable`.
+
+```
+GET /api/v1/paperless/{paperless_id}/file
+Authorization: Bearer <token>
+```
+
+Liefert die Vorschau des Paperless-Dokuments (PDF oder Bild) über Lectors Zugang. Andere Dateitypen werden nie ausgeliefert. Antwort (200): der Inhalt mit dem Content-Type aus Paperless, `Content-Disposition: inline` und dem Dateinamen `dokument-<paperless_id>.<Endung>`; `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy` mit `script-src 'none'`.
+
+**Fehler:** 404 `not_found` (kein Dokument), 415 `unsupported_type` (Typ nicht PDF oder Bild), 404 `feature_disabled`, 502 `paperless_unavailable`.
+
+```
+GET /api/v1/documents/{document_id}/original
+Authorization: Bearer <token>
+```
+
+Liefert das lokale Original eines **Vorgangs** (Kennung aus `/api/v1/documents`). Den Pfad liest Lector aus der Datenbank; das Original muss noch in `processed` oder `error` liegen. PDF und Bilder kommen inline (`Content-Disposition: inline`), alles andere, etwa XML-E-Rechnungen, als Download (`attachment`). Dieser Endpunkt verlangt **keinen** Bereich.
+
+**Fehler:** 404 `not_found` (Meldung „Vorgang nicht gefunden.“), 404 `original_missing` (Meldung „Das Original ist nicht mehr vorhanden.“).
+
+#### Pflege: Metadaten, Notizen, Löschen
+
+Alle Routen dieses Unterabschnitts verlangen den Bereich `archive`. Nach einer gespeicherten Änderung (Metadaten, Notiz oder Löschen) sendet Lector das SSE-Token `pl:<paperless_id>` (siehe Ereignisstrom).
+
+```
+PATCH /api/v1/paperless/{paperless_id}
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+```json
+{
+  "modified": "<Wert aus modified der letzten Dokumentansicht>",
+  "orig": {
+    "title": "Beispieltitel",
+    "created": "2026-11-30",
+    "correspondent": "Beispiel GmbH",
+    "document_type": "Rechnung",
+    "tag_ids": [5],
+    "asn": null
+  },
+  "changes": { "title": "Neuer Titel" },
+  "confirm_new": false
+}
+```
+
+- `orig`: der Stand, den die App beim Laden hatte (`metadata` aus der Dokumentansicht). Pflicht sind `title`, `created`, `correspondent`, `document_type`, `tag_ids` und `asn`; fehlt eines, antwortet die Schnittstelle mit 422 `invalid_request` und `details.missing` und ändert nichts.
+- `changes`: nur die geänderten Felder. Ein fehlendes Feld bleibt unverändert, `null` leert das Feld.
+- Felder: `title`, `created` (`YYYY-MM-DD`), `correspondent`, `document_type`, `tag_ids` (Liste von Kennungen), `new_tags` (Liste von Namen), `asn` (ganze Zahl oder `null`).
+- `new_tags` legt Tags nur an, wenn `confirm_new` `true` ist. Ein Tag-Name mit Komma wird abgelehnt (422 `invalid`).
+- Unbekannte Felder im Körper führen zu 422 `invalid_request`.
+
+Antwort (200): die Dokumentansicht nach dem Speichern (`PaperlessDocumentOut`, wie oben). Speichert Lector nichts, weil keine Änderung vorlag, bleibt die Antwort ebenso 200.
+
+**Fehler:**
+
+| HTTP | `error.code` | Grund und `details` |
+|---|---|---|
+| 403 | `paperless_forbidden` | Paperless verweigert die Änderung. |
+| 409 | `conflict` | Das Dokument wurde in Paperless inzwischen geändert. `details`: `current` (aktuelle Dokumentansicht), `conflict` (Konfliktangaben), `form` (Stand des Formulars in Lector). |
+| 422 | `needs_confirmation` | Die Änderung legt neue Stammdaten an. `details.new_names` nennt die Namen. Die App fragt nach und sendet dann erneut mit `confirm_new: true`. |
+| 422 | `invalid` | Ein Feld ist ungültig. `details.fields` nennt die Meldung je Feld, z. B. `{"tags": "Ein Tag-Name darf kein Komma enthalten."}`. |
+| 404 | `not_found` | Kein Dokument mit dieser Kennung in Paperless. |
+| 422 | `invalid_request` | Körper nicht lesbar oder unbekanntes Feld. |
+
+```
+POST /api/v1/paperless/{paperless_id}/notes
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+```json
+{ "text": "Beispielnotiz" }
+```
+
+Antwort (201): die Dokumentansicht mit der neuen Notiz. **Fehler:** 403 `paperless_forbidden`; 422 `invalid` mit `details.fields` (Meldung für das Feld `text`), wenn Lector den Text ablehnt; 404 `not_found`.
+
+```
+DELETE /api/v1/paperless/{paperless_id}/notes/{note_id}
+Authorization: Bearer <token>
+```
+
+Antwort: 204 No Content. **Fehler:** 403 `paperless_forbidden`; 404 `not_found`. Achtung: Eine unbekannte `note_id` außerhalb von 1…2⁶³−1 meldet „Notiz nicht gefunden.“. Gibt Paperless für eine Notiz 404 zurück, meldet die Antwort dagegen „Dokument nicht gefunden.“, weil die Route jede 404-Antwort von Paperless so abbildet.
+
+```
+DELETE /api/v1/paperless/{paperless_id}
+Authorization: Bearer <token>
+```
+
+Verschiebt das Dokument in den Papierkorb von Paperless und räumt Lectors Bezüge zu dem Dokument ab. Antwort: 204 No Content. Ist das Dokument in Paperless schon weg, gilt das ebenfalls als gelöscht (204). **Fehler:** 403 `paperless_forbidden`, 502 `paperless_unavailable`.
+
+### Empfänger
+
+Die Routen dieses Abschnitts verlangen den Bereich `recipients`; der KI-Vorschlag zusätzlich `recipient_suggestions`.
+
+```
+GET /api/v1/recipients?q=<Text>&missing=<true|false>&page=<Seite>
+Authorization: Bearer <token>
+```
+
+- `q`: Suchtext. `missing`: nur Dokumente ohne Empfänger. `page`: ganze Zahl ab 1 (sonst 422 `invalid_request`).
+
+Antwort (200), gekürzt. Werte sind Beispiele:
+
+```json
+{
+  "rows": [
+    {
+      "paperless_id": 1234,
+      "title": "Beispieltitel",
+      "correspondent": "Beispiel GmbH",
+      "document_date": "2026-11-30",
+      "current_recipient": null,
+      "suggestion": { "label": "Max Mustermann", "confidence": 0.92, "reasoning": "Beispieltext", "status": "pending" }
+    }
+  ],
+  "options": ["Max Mustermann"],
+  "field_present": true,
+  "count": 1,
+  "page": 1,
+  "total_pages": 1
+}
+```
+
+`suggestion` ist `null`, wenn zu dem Dokument kein Vorschlag zwischengespeichert ist.
+
+```
+PUT /api/v1/paperless/{paperless_id}/recipient
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+```json
+{ "recipient": "Max Mustermann" }
+```
+
+Setzt den Empfänger in Paperless. Ein leerer Text oder `null` entfernt ihn. Antwort (200): `{ "paperless_id": 1234, "recipient": "Max Mustermann" }` (bzw. `"recipient": null`). **Fehler:** 422 `invalid_recipient` (Meldung „Dieser Empfänger ist in Paperless nicht als Auswahl vorhanden.“), wenn die Bezeichnung nicht zu den wählbaren Optionen gehört; 404 `not_found`.
+
+```
+POST /api/v1/paperless/{paperless_id}/recipient/suggestion
+Authorization: Bearer <token>
+```
+
+Fordert einen KI-Vorschlag für den Empfänger an. Ohne Körper. Je nach Sicherheit wendet Lector ihn gleich an, wie in der Weboberfläche. Antwort (200): `{ "suggestion": null }` oder `{ "suggestion": { "label": "...", "confidence": 0.92, "reasoning": "...", "it_probability": null } }`. **Fehler:** 404 `feature_disabled`, 404 `not_found`.
+
+### Rechnungen und SevDesk
+
+Die Rechnungsrouten verlangen den Bereich `invoices`; die SevDesk-Routen (Export, Belegabgleich, Stand, Abruf) zusätzlich `sevdesk`. Ist `sevdesk` abgeschaltet, ist das Feld `sevdesk` in den Rechnungsantworten `null`, und `candidates` im Detail ebenfalls.
+
+#### Rechnungsliste
+
+```
+GET /api/v1/invoices?q=<Text>&open=<true|false>&sort=<Spalte>&dir=<asc|desc>
+Authorization: Bearer <token>
+```
+
+- `q`: Suchtext, höchstens 200 Zeichen (sonst 422 `invalid_request`).
+- `open`: `true` liefert nur Rechnungen, die noch nicht überwiesen sind.
+- `sort`: `date` (Standard), `title`, `correspondent`, `amount`, `giro`, `sevdesk`, `paid`. Unbekannte Werte gelten als `date`.
+- `dir`: `asc` oder `desc` (Standard `desc`; alles außer `asc` gilt als `desc`).
+
+Trefferauswahl und Reihenfolge kommen aus derselben Funktion wie die Übersicht der Weboberfläche (`overview_context`).
+
+Antwort (200), gekürzt. Werte sind Beispiele:
+
+```json
+{
+  "invoices": [
+    {
+      "id": 37,
+      "paperless_id": 1234,
+      "title": "Beispieltitel",
+      "correspondent": "Beispiel GmbH",
+      "amount": 119.0,
+      "currency": "EUR",
+      "document_date": "2026-11-30T00:00:00Z",
+      "giro_status": "ready",
+      "sevdesk_status": "none",
+      "paid": false,
+      "sevdesk": null
+    }
+  ],
+  "limit": 200,
+  "truncated": false
+}
+```
+
+- `limit`, `truncated`: Die Liste umfasst höchstens `limit` Rechnungen (wie die Web-Übersicht ohne Suchtext). `truncated` ist `true`, wenn diese Grenze erreicht wurde; der Filter `open` greift schon vor der Grenze.
+- `giro_status`: `none`, `ready`, `edited`, `failed`.
+- `sevdesk_status`: `none`, `queued`, `exporting`, `exported`, `failed`, `uncertain`, `review`, `dismissed`.
+- `sevdesk` (nur bei aktivem SevDesk): `context` (`bucket`: `it`, `unsure`, `not_it` oder `unknown`; `confidence`, `source`, `detail`), `match` (`state`, `voucher_id`, `score`), `blockers` (`hard`, `reasons`).
+- `match.state`: `unavailable`, `in_sevdesk`, `missing_in_sevdesk`, `possible_duplicate`, `no_amount`, `no_match`.
+
+**Fehler:** 404 `feature_disabled`, 422 `invalid_request`.
+
+#### Rechnungsdetail
+
+```
+GET /api/v1/invoices/{invoice_id}
+Authorization: Bearer <token>
+```
+
+Antwort (200): alle Felder der Liste plus `creditor_name`, `iban`, `bic`, `purpose`, `epc_payload`, `sevdesk_voucher_id`, `review_reason`, `error_message` und `candidates`.
+
+- `epc_payload`: EPC-Text des GiroCodes. Er ist nur gesetzt, wenn die IBAN gültig ist, ein Empfängername und ein Betrag vorliegen; sonst `null`.
+- `candidates` (nur bei aktivem SevDesk): offene ähnliche Belege mit `voucher_id`, `date`, `supplier`, `amount`, `currency`, `score`, `url`. Sind Beleg-Angaben nicht mehr im Abzug, sind sie `null`.
+
+**Fehler:** 404 `not_found` (Meldung „Rechnung nicht gefunden.“), 404 `feature_disabled`.
+
+#### Zahldaten korrigieren
+
+```
+PUT /api/v1/invoices/{invoice_id}/payment
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+```json
+{
+  "creditor_name": "Beispiel GmbH",
+  "iban": "DE00000000000000000000",
+  "bic": null,
+  "amount": 119.0,
+  "purpose": "Beispielzweck"
+}
+```
+
+Felder: `creditor_name`, `iban`, `bic`, `purpose` (Text), `amount` (endliche Zahl, auf zwei Nachkommastellen gerundet). Fehlende oder leere Felder werden gelöscht. Eine ungültige IBAN speichert Lector trotzdem; der GiroCode-Stand wird dann `failed` und `epc_payload` ist `null`. Antwort (200): das Rechnungsdetail. **Fehler:** 404 `not_found`, 422 `invalid_request` (z. B. `amount` nicht endlich).
+
+Die IBAN im Beispiel ist ein Platzhalter.
+
+#### Überwiesen
+
+```
+PUT /api/v1/invoices/{invoice_id}/paid
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+```json
+{ "paid": true }
+```
+
+Setzt oder nimmt den Status „überwiesen“ zurück; der Rückschrieb nach Paperless erfolgt wie in der Weboberfläche. Antwort (200): das Rechnungsdetail. **Fehler:** 404 `not_found`.
+
+#### Export nach SevDesk
+
+```
+POST /api/v1/invoices/{invoice_id}/export
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+```json
+{ "confirm": false }
+```
+
+Exportiert die Rechnung als Beleg nach SevDesk. Der Ausgang ist **kein** Fehler der Schnittstelle: Auch Sperre, Rückfrage oder Fehlschlag antworten mit 200.
+
+```json
+{
+  "outcome": {
+    "status": "needs_confirmation",
+    "message": "Beispieltext",
+    "reasons": ["Beispielgrund"],
+    "voucher_id": null
+  },
+  "invoice": { "...": "Rechnungsdetail wie oben" }
+}
+```
+
+- `outcome.status`: `exported` (Beleg angelegt), `blocked` (harte Sperre, nichts geändert), `needs_confirmation` (Rückfragegründe; ohne `confirm: true` geschieht nichts), `failed` (eindeutig fehlgeschlagen, erneut exportierbar), `uncertain` (Ausgang unklar, nicht automatisch erneut exportieren), `skipped` (nichts getan).
+- Bei `needs_confirmation` fragt die App nach und sendet die Anfrage mit `confirm: true` erneut.
+
+**Fehler:** 404 `not_found` (unbekannte Rechnung), 404 `feature_disabled`.
+
+#### Belegabgleich
+
+```
+PUT /api/v1/invoices/{invoice_id}/matches/{voucher_id}
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+```json
+{ "decision": "confirm" }
+```
+
+`decision` ist `confirm` (bestätigt den Treffer) oder `reject` (verwirft ihn). Die Folgen entsprechen der Weboberfläche (`decide_voucher_match`). Eine wiederholte gleiche Entscheidung ist erlaubt. Antwort (200): das Rechnungsdetail. **Fehler:** 404 `match_not_open` (Meldung „Für diesen Beleg gibt es keinen offenen Treffer.“), wenn zu dieser Rechnung kein offener ähnlicher Treffer mit dieser `voucher_id` gehört; 404 `not_found`; 422 `invalid_request` (andere `decision`-Werte).
+
+#### SevDesk-Stand und Abruf
+
+```
+GET /api/v1/sevdesk/status
+POST /api/v1/sevdesk/refresh
+Authorization: Bearer <token>
+```
+
+`GET` antwortet mit dem Stand des letzten Belegabzugs: `last_success_at`, `last_error`, `last_error_at` (UTC mit `Z` oder `null`).
+
+`POST` ruft den Belegabzug aus SevDesk neu ab und antwortet mit demselben Stand plus `ok`. `ok` ist `false`, wenn der Abruf scheiterte; der Fehler steht dann in `last_error`. Der Aufruf wirft nicht, sondern meldet den Fehler über `ok` und den Stand.
+
+**Fehler:** 404 `feature_disabled`.
+
 ### Ereignisstrom (Server-Sent Events)
 
 ```
@@ -341,6 +787,7 @@ data: doc:42
 data: inv:37
 data: rec:10
 data: batch:1
+data: pl:1234
 : keepalive
 ```
 
@@ -349,6 +796,7 @@ Präfixe:
 - `inv:<id>`: Eine Rechnung wurde synchronisiert (Paperless-Integration).
 - `rec:<id>`: Ein Empfänger-Status änderte sich.
 - `batch:<id>`: Der Batch-Fortschritt für KI-Empfänger-Vorschläge änderte sich.
+- `pl:<id>`: Ein Paperless-Dokument wurde über Lector geändert: Metadaten gespeichert, Notiz angelegt oder gelöscht, Dokument in den Papierkorb verschoben. `<id>` ist die Paperless-Kennung (nicht die Lector-Kennung). Das Token entsteht in `Repository.notify_paperless()`, aufgerufen von `PaperlessSync` nach diesen vier Vorgängen. Ausgelöst wird es nicht bei Empfänger-Änderungen. Der Strom liefert keine Daten: Die App lädt die Dokumentansicht neu (`GET /api/v1/paperless/{paperless_id}`).
 - Keepalive (`: keepalive`) alle 15 Sekunden (hält die Verbindung offen).
 
 Die App sollte nach Erhalt einer `doc:`-Nachricht die Vorgang-Details (`GET /api/v1/documents/{id}`) abrufen, um die neuesten Daten zu bekommen.
@@ -415,17 +863,44 @@ Jeder Fehler der Schnittstelle hat die Form:
 
 Der `code` ist für die Logik der App da (um auf verschiedene Fehler unterschiedlich zu reagieren). Die `message` ist für die Anzeige an den Nutzer gedacht. Die Meldung ist ein Klartext, kein Fehler-Code.
 
+**Optionales Feld `details`:** Einige Fehler tragen ein `details`-Objekt mit maschinenlesbaren Zusatzangaben. Ohne `details` fehlt der Schlüssel.
+
+- `conflict` (409): `details.current` (aktuelle Dokumentansicht), `details.conflict` (Konfliktangaben), `details.form` (Formularstand in Lector).
+- `needs_confirmation` (422): `details.new_names` (Namen, die neu angelegt würden).
+- `invalid` (422): `details.fields` (Meldung je Feld).
+
 **Alle möglichen Codes:**
 
-- `invalid_credentials` (401, nur bei fehlgeschlagener Einlösung des Einmalcodes)
-- `not_authenticated` (401)
-- `not_found` (404)
-- `not_blocked` (409)
-- `discard_failed` (500)
-- `no_files` (400)
-- `invalid_request` (422, bei der Plattform-Anmeldung auch 400/415)
+| `error.code` | HTTP | Bedeutung |
+|---|---|---|
+| `invalid_credentials` | 401 | Einlösung des Einmalcodes fehlgeschlagen (nur bei `oidc`) |
+| `not_authenticated` | 401 | Sitzung fehlerhaft oder abgelaufen |
+| `paperless_forbidden` | 403 | Paperless verweigert die Änderung |
+| `not_found` | 404 | Vorgang, Rechnung, Dokument, Notiz oder Original nicht gefunden; Kennung außerhalb von 1…2⁶³−1 |
+| `feature_disabled` | 404 | Bereich in dieser Installation nicht eingerichtet |
+| `original_missing` | 404 | Lokales Original nicht mehr vorhanden |
+| `match_not_open` | 404 | Kein offener ähnlicher Treffer für diesen Beleg |
+| `not_blocked` | 409 | Vorgang ist nicht angehalten |
+| `conflict` | 409 | Dokument in Paperless inzwischen geändert |
+| `needs_confirmation` | 422 | Neue Stammdaten brauchen Bestätigung (`confirm_new`) |
+| `invalid` | 422 | Feldfehler bei Metadaten oder Notiz (`details.fields`) |
+| `invalid_recipient` | 422 | Empfänger nicht als Auswahl in Paperless vorhanden |
+| `invalid_request` | 422 | Parameter oder Körper ungültig; bei der Plattform-Anmeldung auch 400 und 415 (kein JSON) |
+| `unsupported_type` | 415 | Dateityp wird nicht ausgeliefert |
+| `no_files` | 400 | Keine Datei im Upload |
+| `discard_failed` | 500 | Original ließ sich nicht in den Fehlerordner verschieben |
+| `internal_error` | 500 | Unerwarteter Fehler (wird protokolliert) |
+| `paperless_unavailable` | 502 | Paperless ist nicht erreichbar oder antwortet mit einem Fehler (siehe unten) |
+
+
 
 **Validierungsfehler:** Anfragen unter `/api/` mit ungültigen Parametern oder Typen erhalten 422 mit `error.code = "invalid_request"`. Dies ersetzt FastAPIs Standard-Validierungsantwort.
+
+### Paperless nicht erreichbar
+
+Schlägt ein Aufruf an Paperless fehl (Verbindungsfehler, Zeitüberschreitung oder eine Antwort mit Fehlerstatus), antwortet die Schnittstelle unter `/api/` mit 502 `paperless_unavailable` (Meldung „Paperless ist derzeit nicht erreichbar.“). Das regelt der Ausnahmehandler für `httpx.HTTPError` in `app/main.py`. Ausnahmen in den Paperless-Routen: Eine 404-Antwort von Paperless wird als `not_found` gemeldet, bei Schreibaktionen eine 403-Antwort als `paperless_forbidden`.
+
+Unerwartete Fehler unter `/api/` werden als JSON-500 `internal_error` geliefert (`app/api.py`); andere Pfade behalten die Standardantwort.
 
 ## Sicherheit & Architektur
 
@@ -443,11 +918,12 @@ Lector prüft keine Passwörter und kennt daher keine Fehlversuch-Drosselung. Ge
 
 ### Maskierung von NAS-Pfaden in der Ausgabe
 
-Alle Freitexte in der Schnittstellen-Antwort (z. B. `error_message` von Fehlern, Verlaufsmeldungen) werden vor der Rückgabe gefiltert:
+Die Freitexte von **Vorgängen** (`error_message`, Verlaufsmeldungen) werden vor der Rückgabe gefiltert:
 
 - Absolute Pfade unter den konfigurierten Ordnern (Eingang, consume, processed, error, Datenbankverzeichnis) werden durch den bloßen Dateinamen ersetzt.
 - Dies dient dem Datenschutz: Die App lernt nicht die Verzeichnisstruktur des NAS kennen.
 - Die gespeicherten Werte in der Datenbank bleiben unverändert; die Maskierung erfolgt nur bei der Ausgabe.
+- Für Rechnungen findet keine Maskierung statt: `error_message` und `review_reason` im Rechnungsdetail gehen unverändert hinaus, wie die Weboberfläche sie demselben angemeldeten Nutzer zeigt. Sie stammen aus SevDesk- und Paperless-Antworten, nicht aus Dateipfaden des NAS.
 
 **Beispiel:**
 
@@ -522,7 +998,12 @@ Der Schlüssel wird nach der Anmeldung nie erneuert. Über Gültigkeit entscheid
 | `app/api.py` (`login_start`, `login_exchange`), `app/oidc_flow.py` | Vermittelte Plattform-Anmeldung der App (Modus `oidc`): begonnene Anmeldungen und Einmalcodes im Speicher. |
 | `app/auth.py` | `sign_app_token()` (Schlüssel erzeugen), `load_app_session()` (Schlüssel prüfen), `bearer_token()` (Header parsen), `AuthMiddleware` (Weiche für Bearer-Token, Herkunftsprüfung). |
 | `app/main.py` | `authenticate()` (gemeinsamer Anmeldekern für Formular und Schnittstelle), `accept_uploads()` (gemeinsamer Upload-Kern), `UploadOutcome` (Rückmeldung je Datei). |
-| `tests/test_api.py` | Tests für alle Endpunkte, Fehlerformat, Zeitangaben, Bearer-Token, Pfad-Maskierung, Upload-Ergebnisse. |
+| `app/api_paperless.py` | Archiv, Stammdaten, Dokumentansicht, Vorschau, Original-Route, Pflege (Metadaten, Notizen, Löschen), Empfänger. |
+| `app/api_invoices.py` | Rechnungsliste und -detail, Zahldaten, „überwiesen“, SevDesk-Export, Belegabgleich, SevDesk-Stand. |
+| `app/dateiauslieferung.py` | Schutzlogik für Vorschauen (Typ-Whitelist, Header) und Auffinden des lokalen Originals; von Web und Schnittstelle genutzt. |
+| `app/repository.py` | `notify_paperless()`: SSE-Token `pl:<id>`. |
+| `tests/test_api.py` | Tests für Endpunkte, Fehlerformat, Zeitangaben, Bearer-Token, Pfad-Maskierung, Upload-Ergebnisse. |
+| `tests/test_api_grundlagen.py`, `tests/test_api_paperless.py`, `tests/test_api_invoices.py` | Tests der Funktionsauskunft und Fehlerabbildung sowie der Paperless- bzw. Rechnungsendpunkte. |
 
 ## Abhängigkeiten
 

@@ -20,6 +20,7 @@ from test_web import (
 )
 
 import app.config
+import app.dateiauslieferung as dateiauslieferung
 import app.main
 from app.models import DocStatus, DocType, PaperlessLink
 from app.paperless_sync import PaperlessSync
@@ -493,11 +494,11 @@ def test_failed_lazy_search_is_not_repeated_until_ttl_expires(client, monkeypatc
     content = b"%PDF-1.4 spaet"
     doc_id = _doc(application, "spaet.pdf", file_hash=hashlib.sha256(content).hexdigest())
     now = [1000.0]
-    monkeypatch.setattr(app.main, "_miss_clock", lambda: now[0])
+    monkeypatch.setattr(dateiauslieferung, "_miss_clock", lambda: now[0])
     searches = []
-    real = app.main._find_in_processed
+    real = dateiauslieferung._find_in_processed
     monkeypatch.setattr(
-        app.main, "_find_in_processed", lambda *a: searches.append(a) or real(*a)
+        dateiauslieferung, "_find_in_processed", lambda *a: searches.append(a) or real(*a)
     )
     assert c.get(f"/documents/{doc_id}/original").status_code == 404
     first = len(searches)
@@ -505,7 +506,7 @@ def test_failed_lazy_search_is_not_repeated_until_ttl_expires(client, monkeypatc
     _file(_processed(application), "spaet.pdf", content)  # taucht danach auf
     assert c.get(f"/documents/{doc_id}/original").status_code == 404  # Negativcache
     assert len(searches) == first
-    now[0] += app.main._ORIGINAL_MISS_TTL_SECONDS + 1
+    now[0] += dateiauslieferung._ORIGINAL_MISS_TTL_SECONDS + 1
     assert c.get(f"/documents/{doc_id}/original").status_code == 200
     assert len(searches) > first
 

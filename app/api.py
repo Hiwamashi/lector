@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -51,21 +51,43 @@ router = APIRouter()
 
 
 class ApiError(Exception):
-    """Fehler der Schnittstelle: HTTP-Status, fester Code (D5) und deutsche Meldung."""
+    """Fehler der Schnittstelle: HTTP-Status, fester Code (D5) und deutsche Meldung, optional
+    mit einem ``details``-Objekt für maschinenlesbare Zusatzangaben (Change
+    app-schnittstelle-alltag D5). Ohne ``details`` bleibt die Antwort wie bisher."""
 
-    def __init__(self, status_code: int, code: str, message: str) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.details = details
 
 
-def error_response(status_code: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status_code)
+def error_response(
+    status_code: int, code: str, message: str, details: dict[str, Any] | None = None
+) -> JSONResponse:
+    error: dict[str, Any] = {"code": code, "message": message}
+    if details is not None:
+        error["details"] = details
+    return JSONResponse({"error": error}, status_code=status_code)
 
 
 async def api_error_handler(request: Request, exc: ApiError) -> Response:
-    return error_response(exc.status_code, exc.code, exc.message)
+    return error_response(exc.status_code, exc.code, exc.message, exc.details)
+
+
+def paperless_unavailable_response() -> JSONResponse:
+    """502 ``paperless_unavailable``: Antwort der Schnittstelle, wenn ein Paperless-Aufruf
+    (``httpx.HTTPError``) bis zur Route durchschlägt (D9)."""
+    return error_response(
+        502, "paperless_unavailable", "Paperless ist derzeit nicht erreichbar."
+    )
 
 
 async def api_validation_handler(request: Request, exc: RequestValidationError) -> Response:
@@ -283,6 +305,49 @@ def _repo(request: Request) -> Repository:
     return request.app.state.repo
 
 
+# ---- Funktionsauskunft und Bereichs-Abhängigkeiten (D3) ---------------------------------
+
+# Bereich -> Eigenschaft von `PaperlessSync`, die ihn freischaltet.
+_FEATURE_FLAGS = {
+    "archive": "view_enabled",
+    "invoices": "enabled",
+    "recipients": "recipient_enabled",
+    "recipient_suggestions": "recipient_llm_enabled",
+    "sevdesk": "sevdesk_enabled",
+}
+
+
+def feature_flags(request: Request) -> dict[str, bool]:
+    """Welche Bereiche in dieser Installation verfügbar sind."""
+    sync = request.app.state.sync
+    return {name: bool(getattr(sync, attr)) for name, attr in _FEATURE_FLAGS.items()}
+
+
+def _require_feature(name: str) -> Callable[[Request], Awaitable[None]]:
+    async def dependency(request: Request) -> None:
+        if not feature_flags(request)[name]:
+            raise ApiError(404, "feature_disabled", "Diese Funktion ist nicht eingerichtet.")
+
+    dependency.__name__ = f"require_{name}"
+    return dependency
+
+
+# Wiederverwendbar in anderen Modulen: `dependencies=[Depends(require_archive)]`.
+require_archive = _require_feature("archive")
+require_invoices = _require_feature("invoices")
+require_recipients = _require_feature("recipients")
+require_recipient_suggestions = _require_feature("recipient_suggestions")
+require_sevdesk = _require_feature("sevdesk")
+
+
+class FeaturesOut(BaseModel):
+    archive: bool
+    invoices: bool
+    recipients: bool
+    recipient_suggestions: bool
+    sevdesk: bool
+
+
 # ---- Selbstauskunft ---------------------------------------------------------------------
 
 
@@ -296,6 +361,13 @@ async def info(request: Request) -> InfoOut:
         api_version=API_VERSION,
         auth_mode=request.app.state.settings.auth_mode,
     )
+
+
+@router.get("/api/v1/features", response_model=FeaturesOut)
+async def features(request: Request) -> FeaturesOut:
+    """Welche Bereiche (Archiv, Rechnungen, Empfänger, KI-Vorschlag, SevDesk) eingerichtet
+    sind; abgeschaltete Bereiche antworten mit 404 ``feature_disabled``."""
+    return FeaturesOut(**feature_flags(request))
 
 
 # ---- Anmeldung (D4) ---------------------------------------------------------------------

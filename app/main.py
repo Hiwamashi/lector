@@ -12,7 +12,6 @@ import hashlib
 import logging
 import re
 import tempfile
-import time
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -36,8 +35,16 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import detection
-from .api import ApiError, api_error_handler, api_internal_error_handler, api_validation_handler
+from .api import (
+    ApiError,
+    api_error_handler,
+    api_internal_error_handler,
+    api_validation_handler,
+    paperless_unavailable_response,
+)
 from .api import router as api_router
+from .api_invoices import router as api_invoices_router
+from .api_paperless import router as api_paperless_router
 from .auth import (
     AuthMiddleware,
     SecurityHeadersMiddleware,
@@ -51,20 +58,27 @@ from .config import (
     load_session_secret,
     warn_auth_proxy_config,
 )
+from .dateiauslieferung import (
+    _ORIGINAL_DOWNLOAD_TYPES,
+    _ORIGINAL_PREVIEW_TYPES,
+    _ORIGINAL_STATUSES,
+    _PREVIEW_HEADERS,
+    _PREVIEW_TYPE_RE,
+    _attachment_disposition,
+    _locate_original_sync,
+)
 from .decisions import DecisionResult, discard_document, release_document
 from .events import EventBus
 from .fileops import sanitize_upload_filename, store_upload
 from .girocode import PaymentData, qr_svg
 from .invoice_overview import (
-    FILTERED_LIMIT,
     SEVDESK_VOUCHER_URL,
-    UNFILTERED_LIMIT,
     InvoiceRow,
-    OverviewFilters,
-    apply_filters,
     build_rows,
     candidates_of,
+    overview_context,
 )
+from .invoice_overview import truthy as _truthy
 from .models import (
     ContextSource,
     DocStatus,
@@ -72,7 +86,6 @@ from .models import (
     EventType,
     GiroStatus,
     InvoiceEventType,
-    MatchKind,
     PaperlessLink,
     RecipientStatus,
     SevdeskStatus,
@@ -95,12 +108,13 @@ from .paperless_link import PaperlessLinker
 from .paperless_sync import (
     ARCHIVE_SORTS,
     EditView,
+    MatchDecision,
     MetadataError,
     MetadataForm,
     PaperlessSync,
     _parse_paperless_date,
 )
-from .recovery import _find_in_processed, resolve_stale_processing
+from .recovery import resolve_stale_processing
 from .repository import Repository
 from .sevdesk_export_checks import ExportStatus
 from .sevdesk_matching import MatchState
@@ -593,6 +607,8 @@ app.add_middleware(SecurityHeadersMiddleware)
 # App-Schnittstelle unter /api/ (ios-app D1): Router plus JSON-Fehlerbehandlung. Die
 # Validierungsantwort wird nur unter /api/ ersetzt, sonst bleibt FastAPIs Standard.
 app.include_router(api_router)
+app.include_router(api_paperless_router)
+app.include_router(api_invoices_router)
 app.add_exception_handler(ApiError, api_error_handler)
 app.add_exception_handler(RequestValidationError, api_validation_handler)
 app.add_exception_handler(Exception, api_internal_error_handler)
@@ -611,6 +627,8 @@ async def paperless_unavailable(request: Request, exc: httpx.HTTPError) -> Respo
     wuerde die Tabelle zerschiessen.
     """
     log.warning("Paperless nicht erreichbar (%s): %s", request.url.path, exc)
+    if request.url.path.startswith("/api/"):
+        return paperless_unavailable_response()
     hinweis = (
         "Paperless ist derzeit nicht erreichbar. Laeuft der Container schon? "
         "Beim Start des Stacks dauert es einen Moment, bis Paperless antwortet."
@@ -1215,84 +1233,6 @@ def _decision_response(result: DecisionResult, document_id: int) -> Response:
     return RedirectResponse(f"/documents/{document_id}", status_code=303)
 
 
-# Endungen, die als Vorschau ausgeliefert werden (Content-Type aus der Endung, nie aus dem
-# Dateiinhalt); alles andere — insbesondere XML-E-Rechnungen — ist ein Download.
-_ORIGINAL_PREVIEW_TYPES = {
-    ".pdf": "application/pdf",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-    ".tif": "image/tiff",
-    ".tiff": "image/tiff",
-}
-_ORIGINAL_DOWNLOAD_TYPES = {".xml": "application/xml"}
-# Nur abgeschlossene Vorgänge haben ein Original in `processed`/`error`; vorher liegt es noch
-# im Eingang, den die Ansicht bewusst nicht ausliefert.
-_ORIGINAL_STATUSES = (DocStatus.DONE, DocStatus.SKIPPED_ERECHNUNG, DocStatus.FAILED)
-
-
-# Fehlgeschlagene Lazy-Suchen (Dokument-ID -> Zeitpunkt): Die Suche hasht Dateien und liefe
-# sonst bei jedem Refresh der Ansicht erneut. Nur im Speicher; ein Neustart sucht neu.
-_ORIGINAL_MISS_TTL_SECONDS = 600.0
-_ORIGINAL_MISS_MAX = 2000
-_ORIGINAL_MISS: dict[int, float] = {}
-_miss_clock = time.monotonic
-
-
-def _inside_original_roots(path: Path, settings: Settings) -> Path | None:
-    """Der aufgelöste Pfad, wenn er unter ``processed_dir`` oder ``error_dir`` liegt (Design D7)."""
-    try:
-        resolved = path.resolve()
-    except (OSError, RuntimeError):
-        return None
-    for root in (settings.processed_dir, settings.error_dir):
-        try:
-            if resolved.is_relative_to(root.resolve()):
-                return resolved
-        except (OSError, RuntimeError):
-            continue
-    return None
-
-
-def _locate_original_sync(repo: Repository, settings: Settings, doc) -> Path | None:
-    """Ermittelt das lokale Original eines Vorgangs; ``None``, wenn es nicht auslieferbar ist.
-
-    Der Pfad kommt ausschließlich aus der Datenbank (``original_path``), nie aus der
-    Anfrage. Beim Altbestand ohne gespeicherten Pfad wird er einmal über Name und Prüfsumme
-    gesucht (wie die Recovery, Design D2) und gespeichert. Gesucht wird auch im Fehlerordner:
-    Fehler-Originale sind byte-identisch zum Eingang, ``file_hash`` passt dort ebenso.
-    Blockierend (Dateisystem, Hash) — Aufrufer nutzen ``asyncio.to_thread``.
-    """
-    if doc.original_path:
-        safe = _inside_original_roots(Path(doc.original_path), settings)
-        return safe if safe is not None and safe.is_file() else None
-    if doc.status not in _ORIGINAL_STATUSES:
-        return None
-    now = _miss_clock()
-    missed = _ORIGINAL_MISS.get(doc.id)
-    if missed is not None and now - missed < _ORIGINAL_MISS_TTL_SECONDS:
-        return None
-    for folder in (settings.processed_dir, settings.error_dir):
-        found = _find_in_processed(folder, doc.original_filename, doc.file_hash)
-        if found is None:
-            continue
-        safe = _inside_original_roots(found, settings)
-        if safe is not None:
-            repo.update_document(doc.id, original_path=str(found))
-            _ORIGINAL_MISS.pop(doc.id, None)
-            return safe
-    if len(_ORIGINAL_MISS) >= _ORIGINAL_MISS_MAX:
-        for key, stamp in list(_ORIGINAL_MISS.items()):
-            if now - stamp >= _ORIGINAL_MISS_TTL_SECONDS:
-                del _ORIGINAL_MISS[key]
-        if len(_ORIGINAL_MISS) >= _ORIGINAL_MISS_MAX:
-            _ORIGINAL_MISS.clear()
-    _ORIGINAL_MISS[doc.id] = now
-    return None
-
-
 async def _original_info(request: Request, doc) -> dict:
     """Zustand des lokalen Originals für die Vorgangsansicht.
 
@@ -1409,13 +1349,6 @@ async def document_fragment(
     return templates.TemplateResponse(request, "partials/document_panel.html", ctx)
 
 
-def _attachment_disposition(filename: str) -> str:
-    """``Content-Disposition: attachment`` mit ASCII-Rückfall und RFC-5987-Name (UTF-8)."""
-    fallback = re.sub(r"[^A-Za-z0-9._-]+", "_", filename.encode("ascii", "ignore").decode())
-    fallback = fallback.strip("._") or "download"
-    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
-
-
 @app.get("/documents/{document_id:int}/original")
 async def document_original(request: Request, document_id: int):
     """Liefert das lokale Original eines Vorgangs aus (Design D7).
@@ -1472,27 +1405,6 @@ async def document_discard(request: Request, document_id: int):
     return _decision_response(result, document_id)
 
 
-def _invoice_filters(sevdesk: str | None, q: str | None):
-    status_enum = None
-    if sevdesk:
-        try:
-            status_enum = SevdeskStatus(sevdesk)
-        except ValueError:
-            status_enum = None
-    return status_enum, (q or None)
-
-
-def _invoice_sort(sort: str | None, direction: str | None) -> tuple[str, bool]:
-    """Validiert Sortierspalte (Whitelist) und -richtung; Default: Datum absteigend."""
-    key = sort if sort in Repository.INVOICE_SORT_COLUMNS else "date"
-    descending = (direction or "desc").lower() != "asc"
-    return key, descending
-
-
-def _truthy(value: str | None) -> bool:
-    return (value or "").strip().lower() in ("1", "true", "on", "yes")
-
-
 # Parameter, die eine Rückkehr zur Übersicht mit denselben Filtern/Sortierung tragen darf.
 _OVERVIEW_PARAMS = ("q", "sevdesk", "ctx", "open", "dup", "review", "sort", "dir")
 
@@ -1510,102 +1422,12 @@ def _invoice_title(inv, invoice_id: int) -> str:
     return inv.title or f"#{inv.paperless_id}"
 
 
-def _overview_context(
-    request: Request,
-    *,
-    sevdesk: str | None,
-    q: str | None,
-    ctx: str | None,
-    open_: str | None,
-    dup: str | None,
-    review: str | None,
-    sort: str | None,
-    dir: str | None,
-    doc: int | None = None,
-) -> dict:
-    """Gemeinsamer Kontext von Seite und Fragment der Export-Übersicht.
-
-    Beide Endpunkte rendern dasselbe Partial; ein Schlüssel, den nur die Seite lieferte,
-    ließe das Fragment (SSE-Refresh) anders aussehen als die Seite. Deshalb EIN Aufbau.
-    Einstufung und Abgleich entstehen einmal je Aufruf aus SQLite für die geladene Menge
-    (`build_rows`); es gibt keinen Paperless-/SevDesk-/KI-Aufruf.
-    """
-    repo: Repository = request.app.state.repo
-    settings = request.app.state.settings
-    sync: PaperlessSync = request.app.state.sync
-    status_enum, search = _invoice_filters(sevdesk, q)
-    sort_key, descending = _invoice_sort(sort, dir)
-    filters = OverviewFilters(
-        ctx_it=(ctx or "").lower() == "it",
-        open_only=_truthy(open_),
-        duplicate=_truthy(dup),
-        review=_truthy(review),
+def _overview_ctx(request: Request, params: dict) -> dict:
+    """Übersichtskontext für die Weboberfläche: reicht die Dienste aus dem App-Zustand an die
+    Funktion `overview_context` weiter (dieselbe nutzt die App-Schnittstelle)."""
+    return overview_context(
+        request.app.state.repo, request.app.state.settings, request.app.state.sync, **params
     )
-    filtered = bool(status_enum or search or filters.active)
-
-    # „zu prüfen“ ist ein Status: als SQL-Filter, damit die Obergrenze nicht davor greift.
-    # Kollidiert er mit einem anderen gewählten Status, ist die Schnittmenge leer.
-    sql_status = status_enum
-    empty = False
-    if filters.review:
-        if sql_status is None:
-            sql_status = SevdeskStatus.REVIEW
-        elif sql_status != SevdeskStatus.REVIEW:
-            empty = True
-    items = []
-    if not empty:
-        items = repo.list_invoices(
-            sevdesk_status=sql_status,
-            search=search,
-            sort=sort_key,
-            descending=descending,
-            limit=FILTERED_LIMIT if filters.needs_python else UNFILTERED_LIMIT,
-        )
-    option = sync.recipient_option_available(settings.sevdesk_context_label)
-    overview = build_rows(
-        repo,
-        items,
-        context_label=settings.sevdesk_context_label,
-        threshold=settings.sevdesk_context_min_confidence,
-        option_available=option,
-    )
-    rows = apply_filters(overview.rows, filters)
-
-    params = {
-        "q": q or "",
-        "sevdesk": sevdesk or "",
-        "ctx": "it" if filters.ctx_it else "",
-        "open": "1" if filters.open_only else "",
-        "dup": "1" if filters.duplicate else "",
-        "review": "1" if filters.review else "",
-    }
-    filter_query = urlencode({k: v for k, v in params.items() if v})
-    page_query = urlencode(
-        {
-            **{k: v for k, v in params.items() if v},
-            "sort": sort_key,
-            "dir": "desc" if descending else "asc",
-        }
-    )
-    return {
-        "rows": rows,
-        "filters": params,
-        "filter_query": filter_query,
-        "page_query": page_query,
-        "filtered": filtered,
-        "sort": {"key": sort_key, "dir": "desc" if descending else "asc"},
-        "feature_sync": settings.feature_paperless_sync,
-        "feature_sevdesk": settings.feature_sevdesk_export,
-        "sevdesk_enabled": sync.sevdesk_enabled,
-        "context_label": settings.sevdesk_context_label,
-        "context_threshold": settings.sevdesk_context_min_confidence,
-        "sync_state": overview.sync_state,
-        "sync_available": overview.sync_available,
-        "option_missing": option is False,
-        # Seitenleiste: nur mit Paperless-Anbindung; ``current_doc`` markiert die Zeile.
-        "panel_enabled": sync.view_enabled,
-        "current_doc": doc,
-    }
 
 
 def _overview_params(
@@ -1637,7 +1459,7 @@ OverviewParams = Annotated[dict, Depends(_overview_params)]
 
 @app.get("/invoices", response_class=HTMLResponse)
 async def invoices(request: Request, params: OverviewParams):
-    ctx = _overview_context(request, **params)
+    ctx = _overview_ctx(request, params)
     if ctx["panel_enabled"]:
         ctx.update(await _list_panel_context(request, "paperless", params["doc"]))
     return templates.TemplateResponse(request, "invoices.html", ctx)
@@ -1646,7 +1468,7 @@ async def invoices(request: Request, params: OverviewParams):
 @app.get("/fragment/invoices", response_class=HTMLResponse)
 async def invoices_fragment(request: Request, params: OverviewParams):
     return templates.TemplateResponse(
-        request, "partials/invoice_rows.html", _overview_context(request, **params)
+        request, "partials/invoice_rows.html", _overview_ctx(request, params)
     )
 
 
@@ -2108,21 +1930,6 @@ async def paperless_delete(
     return RedirectResponse(f"/documents/{doc_id}" if doc_id is not None else "/archiv", 303)
 
 
-# Schutz- und Cache-Header jeder eingebetteten Vorschau (Paperless und lokales Original).
-_PREVIEW_HEADERS = {
-    "X-Frame-Options": "SAMEORIGIN",
-    # Skripte aus, sonst nur eigene Ressourcen. Bewusst `default-src 'self'` statt
-    # `'none'`: Der PDF-Viewer des Browsers lädt eigene Ressourcen nach, und ein
-    # strengeres CSP ließ sich hier nicht im Browser verifizieren.
-    "Content-Security-Policy": "default-src 'self'; script-src 'none'; frame-ancestors 'self'",
-    # Kurz zwischenspeichern: Hin- und Herblättern in der Seitenleiste lädt sonst
-    # jedes Mal neu. `private`, weil die Antwort hinter der Anmeldung liegt.
-    "Cache-Control": "private, max-age=300",
-}
-
-_PREVIEW_TYPE_RE = re.compile(r"application/pdf|image/(?:png|jpeg|gif|webp|tiff)")
-
-
 async def _preview_response(
     fetch: Callable[[], Awaitable[tuple[bytes, str] | None]], label: str
 ) -> Response:
@@ -2270,31 +2077,9 @@ async def invoice_match_decision(
     inv = repo.get_invoice(invoice_id)
     if inv is None:
         return HTMLResponse("Rechnung nicht gefunden", status_code=404)
-    confirmed = decision == "confirm"
-    wanted = MatchKind.CONFIRMED if confirmed else MatchKind.REJECTED
-    pair_kinds = {m.kind for m in repo.list_matches([invoice_id]) if m.voucher_id == voucher_id}
-    if wanted in pair_kinds:
-        # Doppelklick/erneutes Absenden: die Entscheidung steht schon.
-        return _invoice_redirect(request, invoice_id, back=back)
-    if MatchKind.SIMILAR not in pair_kinds:
-        # Nur offene ähnliche Treffer sind entscheidbar — keine Sperre durch erfundene IDs.
+    result = sync.decide_voucher_match(inv, voucher_id, decision == "confirm")
+    if result == MatchDecision.NOT_OPEN:
         return HTMLResponse("Kein offener Treffer für dieses Paar", status_code=404)
-    if repo.decide_match(invoice_id, voucher_id, confirmed):
-        repo.add_invoice_event(
-            invoice_id,
-            InvoiceEventType.MATCH_CONFIRMED if confirmed else InvoiceEventType.MATCH_REJECTED,
-            f"Beleg {voucher_id}",
-        )
-        if confirmed and inv.sevdesk_status == SevdeskStatus.UNCERTAIN:
-            # Unklarer Export aufgelöst: der bestätigte Beleg IST der Export dieser Rechnung.
-            repo.set_sevdesk_status(invoice_id, SevdeskStatus.EXPORTED, voucher_id=voucher_id)
-            repo.add_invoice_event(
-                invoice_id,
-                InvoiceEventType.SEVDESK_EXPORTED,
-                f"Beleg {voucher_id} (als unklaren Export bestätigt)",
-            )
-        sync.recompute_matches()
-        repo.notify_vouchers()
     return _invoice_redirect(request, invoice_id, back=back)
 
 
@@ -2421,34 +2206,15 @@ async def _recipient_context(
     doc: int | None = None,
 ) -> dict:
     sync: PaperlessSync = request.app.state.sync
-    rows, page_obj, field = await sync.list_recipient_documents(
-        page=page, search=q, only_missing=missing
-    )
-    frag = {"q": q or "", "missing": "1" if missing else "", "page": page_obj.page}
-    ctx = {
-        "rows": rows,
-        "options": field.labels if field else [],
-        "field_present": field is not None,
-        "total_pages": page_obj.total_pages,
-        "count": page_obj.count,
-        "fragment_query": urlencode(frag),
-        "feature_llm": sync.recipient_llm_enabled,
-        "recipient_enabled": sync.recipient_enabled,
-        # Grundkontext, den BEIDE Templates brauchen — auch das Zeilen-Fragment ohne
-        # Batch-Status. Lag früher nur im Batch-Kontext und fehlte dadurch dem Fragment.
-        "page": page_obj.page,
-        "filters": {"q": q or "", "missing": missing},
-        # Seitenleiste: die Liste selbst setzt die Anbindung voraus.
-        "panel_enabled": True,
-        "current_doc": doc,
-    }
+    ctx = await sync.recipient_list_context(page, q, missing, doc=doc)
+    page_obj_page = ctx["page"]
     # ``partials/recipient_rows.html`` (das Zeilen-Fragment unter /fragment/empfaenger)
     # nutzt weder missing_total noch progress — der Batch-Kontext würde dort nur einen
     # ungenutzten Paperless-Zählaufruf bezahlen. Nur der volle Seitenaufbau braucht ihn.
     if with_batch_status:
-        # page_obj.page statt des rohen page-Parameters: Falls Paperless die Seite klemmt,
-        # sollen Hidden-Felder und Pager dieselbe, tatsächlich angezeigte Seite tragen.
-        ctx.update(await _batch_status_context(request, page_obj.page, q, missing))
+        # Die tatsächlich angezeigte Seite statt des rohen page-Parameters: Falls Paperless
+        # die Seite klemmt, sollen Hidden-Felder und Pager dieselbe Seite tragen.
+        ctx.update(await _batch_status_context(request, page_obj_page, q, missing))
     return ctx
 
 
