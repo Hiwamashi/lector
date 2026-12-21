@@ -91,4 +91,87 @@ struct DetailModellTests {
         #expect(m.hinweis == nil)
         #expect(m.istAngehalten)
     }
+
+    // MARK: Verknüpfung, Paperless und Original (ios-alltag 5.2)
+
+    private static func verknuepft(_ id: Int, link: String?, paperlessId: Int?) -> String {
+        let basis = Hilfen.dokument(id, status: "done")
+        let linkText = link.map { "\"\($0)\"" } ?? "null"
+        let idText = paperlessId.map(String.init) ?? "null"
+        return String(basis.dropLast()) + #", "paperless_id": \#(idText), "paperless_link": \#(linkText)}"#
+    }
+
+    private func verknuepfterVorgang(
+        link: String?, paperlessId: Int?, archiv: Bool = true
+    ) async -> (DetailModell, TransportAttrappe) {
+        let dokument = Self.verknuepft(8, link: link, paperlessId: paperlessId)
+        let (m, transport) = modell(dokument) { anfrage in
+            if anfrage.url?.path == "/api/v1/features" {
+                return .json(#"{"archive":\#(archiv),"invoices":false,"recipients":false,"recipient_suggestions":false,"sevdesk":false}"#)
+            }
+            return Hilfen.detail(dokument)
+        }
+        await m.laden()
+        return (m, transport)
+    }
+
+    @Test("Verknüpft und Archiv angeboten: „In Paperless ansehen“ mit der Paperless-Kennung")
+    func verknuepftMitArchiv() async {
+        for link in ["linked", "linked_by_name"] {
+            let (m, _) = await verknuepfterVorgang(link: link, paperlessId: 1234)
+            #expect(m.paperlessZiel == 1234)
+            #expect(!m.originalAnbieten)
+            #expect(m.verknuepfungText == "verknüpft")
+        }
+    }
+
+    @Test("Verknüpft, aber Archiv nicht angeboten: Original statt Paperless")
+    func verknuepftOhneArchiv() async {
+        let (m, _) = await verknuepfterVorgang(link: "linked", paperlessId: 1234, archiv: false)
+        #expect(m.paperlessZiel == nil)
+        #expect(m.originalAnbieten)
+    }
+
+    @Test("Nicht verknüpft: Original, ohne die Funktionsauskunft zu fragen; Bezeichnung wie im Web")
+    func nichtVerknuepft() async {
+        let (m, transport) = await verknuepfterVorgang(link: "not_found", paperlessId: nil)
+        #expect(m.paperlessZiel == nil)
+        #expect(m.originalAnbieten)
+        #expect(m.verknuepfungText == "nicht gefunden")
+        #expect(await transport.anzahl(pfad: "/api/v1/features") == 0)
+        // Auch eine Kennung ohne Verknüpfungsstand genügt nicht.
+        let (n, _) = await verknuepfterVorgang(link: "missing", paperlessId: 99)
+        #expect(n.paperlessZiel == nil)
+        #expect(n.originalAnbieten)
+    }
+
+    @Test("Auskunft nicht erreichbar: Original bleibt der Weg")
+    func auskunftFehlt() async {
+        let dokument = Self.verknuepft(8, link: "linked", paperlessId: 5)
+        let (m, _) = modell(dokument) { anfrage in
+            anfrage.url?.path == "/api/v1/features" ? .fehler(500, "internal_error") : Hilfen.detail(dokument)
+        }
+        await m.laden()
+        #expect(m.paperlessZiel == nil)
+        #expect(m.originalAnbieten)
+    }
+
+    @Test("Bezeichnungen der Verknüpfung entsprechen paperless_link_labels des Webs")
+    func bezeichnungen() {
+        #expect(DetailModell.verknuepfungText(nil) == "—")
+        #expect(DetailModell.verknuepfungText("pending") == "wartet")
+        #expect(DetailModell.verknuepfungText("linked") == "verknüpft")
+        #expect(DetailModell.verknuepfungText("linked_by_name") == "verknüpft")
+        #expect(DetailModell.verknuepfungText("not_found") == "nicht gefunden")
+        #expect(DetailModell.verknuepfungText("missing") == "nicht mehr vorhanden")
+    }
+
+    @Test("Original ansehen: original_missing meldet, dass das Original nicht mehr vorhanden ist")
+    func originalFehlt() async {
+        let (client, transport) = Hilfen.client { _ in .fehler(404, "original_missing", "Das Original ist nicht mehr vorhanden.") }
+        let betrachter = DateiBetrachterModell { try await client.original(vorgangId: 8) }
+        await betrachter.laden()
+        #expect(betrachter.ladezustand == .fehler("Das Original ist nicht mehr vorhanden."))
+        #expect(await transport.anfragen.first?.url?.path == "/api/v1/documents/8/original")
+    }
 }
