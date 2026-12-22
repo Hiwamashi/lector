@@ -127,6 +127,72 @@ def test_filter_open_greift_vor_der_obergrenze(api, monkeypatch):
     assert body["truncated"] is False
 
 
+def test_liste_zweite_seite_und_exaktes_truncated(api):
+    c, application = api
+    repo = application.state.repo
+    ids = [_inv(repo, i, f"R{i}", date=f"2026-01-0{i}") for i in range(1, 6)]
+    neueste_zuerst = list(reversed(ids))
+    erste = c.get("/api/v1/invoices", params={"limit": 2}).json()
+    assert [i["id"] for i in erste["invoices"]] == neueste_zuerst[:2]
+    assert (erste["limit"], erste["offset"], erste["truncated"]) == (2, 0, True)
+    zweite = c.get("/api/v1/invoices", params={"limit": 2, "offset": 2}).json()
+    assert [i["id"] for i in zweite["invoices"]] == neueste_zuerst[2:4]
+    assert (zweite["offset"], zweite["truncated"]) == (2, True)
+    letzte = c.get("/api/v1/invoices", params={"limit": 2, "offset": 4}).json()
+    assert [i["id"] for i in letzte["invoices"]] == neueste_zuerst[4:]
+    assert letzte["truncated"] is False
+    # Genau eine volle Seite: nichts folgt, also nicht abgeschnitten.
+    genau = c.get("/api/v1/invoices", params={"limit": 5}).json()
+    assert len(genau["invoices"]) == 5 and genau["truncated"] is False
+    leer = c.get("/api/v1/invoices", params={"limit": 2, "offset": 50}).json()
+    assert leer["invoices"] == [] and leer["truncated"] is False
+
+
+def test_liste_limit_und_offset_werden_begrenzt(api):
+    c, application = api
+    repo = application.state.repo
+    for i in range(1, 4):
+        _inv(repo, i, f"R{i}")
+    zu_gross = c.get("/api/v1/invoices", params={"limit": 5000}).json()
+    assert zu_gross["limit"] == 200 and len(zu_gross["invoices"]) == 3
+    zu_klein = c.get("/api/v1/invoices", params={"limit": 0}).json()
+    assert zu_klein["limit"] == 1 and len(zu_klein["invoices"]) == 1
+    assert zu_klein["truncated"] is True
+    negativ = c.get("/api/v1/invoices", params={"limit": -4, "offset": -9}).json()
+    assert negativ["limit"] == 1 and negativ["offset"] == 0
+    assert c.get("/api/v1/invoices", params={"offset": 2**70}).status_code == 200
+
+
+def test_liste_ohne_parameter_unveraendert(api):
+    c, application = api
+    repo = application.state.repo
+    for i in range(1, 4):
+        _inv(repo, i, f"R{i}", date=f"2026-02-0{i}")
+    body = c.get("/api/v1/invoices").json()
+    assert (body["limit"], body["offset"], body["truncated"]) == (200, 0, False)
+    ctx = overview_context(
+        repo, application.state.settings, application.state.sync,
+        sevdesk=None, q=None, ctx=None, open_=None, dup=None, review=None, sort=None, dir=None,
+    )  # fmt: skip
+    assert [i["id"] for i in body["invoices"]] == [r.inv.id for r in ctx["rows"]]
+    assert ctx["limit"] == 200 and ctx["offset"] == 0 and ctx["truncated"] is False
+
+
+def test_seiten_bei_gleichem_datum_ueberschneiden_sich_nicht(api):
+    c, application = api
+    repo = application.state.repo
+    ids = {_inv(repo, i, f"Gleich {i}", date="2026-04-01") for i in range(1, 8)}
+    gesehen: list[int] = []
+    for offset in range(0, 8, 3):
+        gesehen += [
+            i["id"]
+            for i in c.get("/api/v1/invoices", params={"limit": 3, "offset": offset}).json()[
+                "invoices"
+            ]
+        ]
+    assert len(gesehen) == 7 and set(gesehen) == ids
+
+
 def test_epc_nur_bei_gueltigen_daten(api):
     c, application = api
     repo = application.state.repo

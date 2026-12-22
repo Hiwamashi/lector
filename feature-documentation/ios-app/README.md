@@ -6,6 +6,8 @@ Diese Dokumentation beschreibt die iOS-Anwendung „Lector", eine native SwiftUI
 
 - `openspec/changes/archive/2026-10-13-ios-app/design.md` — Design-Entscheidungen (D9–D14)
 - `openspec/changes/archive/2026-10-13-ios-app/specs/ios-app/spec.md` — Anforderungen und Szenarien
+- `openspec/changes/ios-alltag/` — Alltag-Bereiche (Archiv, Dokument, Rechnungen, SevDesk, Empfänger, Live-Zentrale); Design D1–D10, Spec
+
 - `ios/README.md` — Build, Tests, Archiv, TestFlight (verweisen statt duplizieren)
 
 ---
@@ -18,9 +20,23 @@ Diese Dokumentation beschreibt die iOS-Anwendung „Lector", eine native SwiftUI
 | [historie-und-live.md](historie-und-live.md) | `HistorieModell` (Filter, Paging, Duplikatfilter, Generationen), Zähler, Zeitzone, Begriffe; `EreignisStrom` (SSE-Parser, Backoff, Wiederaufbau, `scenePhase`), Detail mit Verlauf, Entscheidungen und 409-Handling |
 | [erfassung-und-pdf.md](erfassung-und-pdf.md) | Menü „Beleg übergeben", Scanner (`VNDocumentCameraViewController`), Fotoauswahl, `ErfassungsModell` (Zustände, Erneut senden, Aufräumen), `PDFErzeuger` (JPEG 0,85, max. 3000 px, EXIF, Alphakanal), Upload-Streaming |
 | [teilen-menue.md](teilen-menue.md) | Share Extension (Aktivierungsregel, max. 20 Dateien), Voraussetzungsprüfung, Formatweiche (PDF/XML/TIFF byte-genau, Bilder zu PDF, Rest abgewiesen), `TeilenModell`, Speicherlimit |
+| [bereiche.md](bereiche.md) | Alltag: Reiter und Funktionsauskunft (`BereichsModell`), Navigationsziele (`ZielNavigation`), `LiveZentrale` (eine SSE-Verbindung für alle Ansichten) und die Präfixe `doc:`, `pl:`, `inv:`, `rec:` |
+| [archiv-und-pflege.md](archiv-und-pflege.md) | Alltag: Archiv (Suche, Filter, Blättern), Dokumentansicht, `DateiBetrachter`, Bearbeiten mit Rückfrage, Konflikt und Feldfehlern, Notizen, Löschen |
+| [rechnungen-und-sevdesk.md](rechnungen-und-sevdesk.md) | Alltag: Rechnungsliste mit Blättern, Detail, GiroCode (EPC-Text zu QR), Zahldaten, „überwiesen“, SevDesk-Export und Belegabgleich |
+| [empfaenger-und-vorgang.md](empfaenger-und-vorgang.md) | Alltag: Empfängerliste mit KI-Vorschlag, Vorgangsdetail mit Paperless-Bezug und Original |
 | [abnahme.md](abnahme.md) | Checkliste für manuelle Abnahme auf echtem iPhone gegen echte Lector-Instanz |
 
 ---
+
+## Alltag-Bereiche (Ordner)
+
+Die Alltag-Bereiche liegen unter `ios/Lector/`, jeweils mit Modell (`@Observable`, Logik) und Ansicht (SwiftUI):
+
+- `UI/Archiv/`, `UI/Dokument/`, `UI/Rechnungen/`, `UI/Empfaenger/`: die Reiter und die Dokumentansicht
+- `UI/Gemeinsam/`: Querschnitt (`AlltagsFehler`, `Ladezustand`, `DateiBetrachter`, `Navigationsziele`, `ZielNavigation`)
+- `Netz/`: `APIClient+Alltag.swift` (Aufrufe), `DTOs+Alltag.swift`, `Kalendertag.swift`, `APIFehler+Details.swift`
+- `Live/LiveZentrale.swift`: die eine Verbindung, verteilt an alle Ansichten
+- `App/UITest/`: Attrappen-Daten für die UI-Tests (nur Debug)
 
 ## Code-Struktur (Übersicht)
 

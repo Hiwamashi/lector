@@ -143,7 +143,7 @@ final class TeilenModell {
             eintraege[index].status = .fehlgeschlagen("Bitte in der Lector-App neu anmelden.")
         } catch APIFehler.keinNetz {
             eintraege[index].status = .fehlgeschlagen("Keine Verbindung zu Lector.")
-        } catch APIFehler.server(_, _, let meldung) {
+        } catch APIFehler.server(_, _, let meldung, _) {
             eintraege[index].status = .fehlgeschlagen(meldung ?? "Der Dienst hat die Datei nicht angenommen.")
         } catch is CancellationError {
             eintraege[index].status = .fehlgeschlagen("Abgebrochen.")

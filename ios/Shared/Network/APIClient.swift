@@ -79,6 +79,28 @@ enum FehlerCode: String, Sendable, Equatable {
     case ungueltigeAnfrage = "invalid_request"
     case ungueltigeAnmeldedaten = "invalid_credentials"
     case gebremst = "throttled"
+    /// 404: Der Bereich ist in dieser Installation nicht eingerichtet (`feature_disabled`).
+    case featureDisabled = "feature_disabled"
+    /// 502: Paperless ist nicht erreichbar (`paperless_unavailable`).
+    case paperlessUnavailable = "paperless_unavailable"
+    /// 403: Paperless verweigert die Änderung (`paperless_forbidden`).
+    case paperlessVerweigert = "paperless_forbidden"
+    /// 409: Das Dokument wurde in Paperless inzwischen geändert (`conflict`, `details.current`).
+    case konflikt = "conflict"
+    /// 422: Neue Stammdaten brauchen Bestätigung (`needs_confirmation`, `details.new_names`).
+    case bestaetigungNoetig = "needs_confirmation"
+    /// 422: Feldfehler (`invalid`, `details.fields`).
+    case ungueltig = "invalid"
+    /// 422: Der Empfänger ist in Paperless nicht als Auswahl vorhanden (`invalid_recipient`).
+    case ungueltigerEmpfaenger = "invalid_recipient"
+    /// 404: Kein offener ähnlicher Beleg mit dieser Kennung (`match_not_open`).
+    case belegNichtOffen = "match_not_open"
+    /// 404: Das lokale Original ist nicht mehr vorhanden (`original_missing`).
+    case originalFehlt = "original_missing"
+    /// 415: Der Dateityp wird nicht ausgeliefert (`unsupported_type`).
+    case typNichtUnterstuetzt = "unsupported_type"
+    /// 500: Unerwarteter Fehler des Dienstes (`internal_error`).
+    case interneStoerung = "internal_error"
     case unbekannt
 
     init(rohwert: String?) {
@@ -88,8 +110,9 @@ enum FehlerCode: String, Sendable, Equatable {
 
 enum APIFehler: Error, Equatable {
     /// Der Dienst hat mit einem Fehlerstatus geantwortet. `meldung` ist der deutsche Klartext
-    /// aus `error.message`, sofern vorhanden.
-    case server(status: Int, code: FehlerCode, meldung: String?)
+    /// aus `error.message`, sofern vorhanden. `details` ist das rohe Feld `error.details`
+    /// (Auswertung siehe `APIFehler+Details`).
+    case server(status: Int, code: FehlerCode, meldung: String?, details: [String: JSONWert]? = nil)
     /// Kein Netz oder Dienst nicht erreichbar. Kein Grund, den Schlüssel zu verwerfen.
     case keinNetz
     /// 401: Der Dienst kennt die Sitzung nicht (mehr). Der Schlüssel ist dann bereits verworfen.
@@ -110,7 +133,11 @@ enum Anfrage {
         var text = basis.absoluteString
         while text.hasSuffix("/") { text.removeLast() }
         guard var komponenten = URLComponents(string: text + pfad) else { throw APIFehler.ungueltigeAntwort }
-        if !query.isEmpty { komponenten.queryItems = query }
+        if !query.isEmpty {
+            komponenten.queryItems = query
+            // URLComponents lässt „+“ stehen, der Dienst läse es als Leerzeichen („C++“ in der Suche).
+            komponenten.percentEncodedQuery = komponenten.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         guard let url = komponenten.url else { throw APIFehler.ungueltigeAntwort }
 
         var request = URLRequest(url: url, timeoutInterval: zeitlimit)
@@ -135,14 +162,30 @@ enum Anfrage {
         }
     }
 
-    /// Der Fehler zu einer Antwort mit Fehlerstatus; liest `{"error": {"code", "message"}}`.
+    /// Der Fehler zu einer Antwort mit Fehlerstatus; liest `{"error": {"code", "message", "details"}}`.
+    /// `details` ist optional und bleibt roh; ein Wert, der kein Objekt ist, zählt als fehlend.
     static func fehler(status: Int, daten: Data) -> APIFehler {
         struct Rumpf: Decodable {
-            struct Inhalt: Decodable { let code: String?; let message: String? }
+            struct Inhalt: Decodable {
+                let code: String?
+                let message: String?
+                let details: [String: JSONWert]?
+
+                enum CodingKeys: String, CodingKey { case code, message, details }
+
+                init(from decoder: any Decoder) throws {
+                    let behaelter = try decoder.container(keyedBy: CodingKeys.self)
+                    code = try? behaelter.decodeIfPresent(String.self, forKey: .code)
+                    message = try? behaelter.decodeIfPresent(String.self, forKey: .message)
+                    details = try? behaelter.decodeIfPresent([String: JSONWert].self, forKey: .details)
+                }
+            }
             let error: Inhalt
         }
         let rumpf = try? JSONDecoder().decode(Rumpf.self, from: daten)
-        return .server(status: status, code: FehlerCode(rohwert: rumpf?.error.code), meldung: rumpf?.error.message)
+        return .server(
+            status: status, code: FehlerCode(rohwert: rumpf?.error.code), meldung: rumpf?.error.message,
+            details: rumpf?.error.details)
     }
 }
 

@@ -18,7 +18,7 @@ from test_web import _blocked_document
 from test_web_auth import EIGENE_HERKUNFT, _login, _make_client
 from test_web_auth import _api_login as _api_token
 
-from app.models import DocStatus, EventType
+from app.models import DocStatus, EventType, PaperlessLink
 
 ZEITSTEMPEL = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 ALLE_ZUSTAENDE = {
@@ -124,7 +124,26 @@ def test_dokument_hat_genau_die_felder_des_vertrags(api):
         "created_at",
         "started_at",
         "finished_at",
+        "paperless_id",
+        "paperless_link",
     }
+
+
+def test_dokument_nennt_paperless_bezug_in_liste_und_detail(api):
+    c, application = api
+    verknuepft = _seed(application, "verknuepft.pdf")
+    application.state.repo.set_paperless_link(verknuepft, PaperlessLink.LINKED, paperless_id=77)
+    laufend = _seed(application, "laufend.pdf", status=DocStatus.PROCESSING)
+    liste = {d["id"]: d for d in c.get("/api/v1/documents").json()["documents"]}
+    assert liste[verknuepft]["paperless_id"] == 77
+    assert liste[verknuepft]["paperless_link"] == "linked"
+    assert liste[laufend]["paperless_id"] is None
+    assert liste[laufend]["paperless_link"] is None
+    detail = c.get(f"/api/v1/documents/{verknuepft}").json()["document"]
+    assert (detail["paperless_id"], detail["paperless_link"]) == (77, "linked")
+    detail = c.get(f"/api/v1/documents/{laufend}").json()["document"]
+    assert (detail["paperless_id"], detail["paperless_link"]) == (None, None)
+    assert detail["status"] == "processing" and detail["original_filename"] == "laufend.pdf"
 
 
 # --- 2.2 Selbstauskunft ------------------------------------------------------------------

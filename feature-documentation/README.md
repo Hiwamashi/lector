@@ -42,7 +42,7 @@ Original → processed (Erfolg) / error (endgültiger Fehler)
 | [docker-deployment.md](docker-deployment.md) | `Dockerfile`, `docker-compose.example.yml` | Deployment |
 | [registry-deployment.md](registry-deployment.md) | `.github/workflows/image.yml` | Image-Auslieferung per GitHub Actions in die Scaleway-Registry (Ausrollen: Repository `nas-stacks`) |
 | [agenten-zugang/](agenten-zugang/README.md) | `docker-compose.example.yml` (Dienst `paperless-mcp`) | MCP-Zugang der KI-Agents auf Paperless (kein Lector-Code) |
-| [ios-app/](ios-app/README.md) | `ios/` | Native SwiftUI-App für iOS: Einrichtung, Anmeldung, Historie, Live-Updates, Scanner, Fotoauswahl, Share Extension, PDF-Erzeugung |
+| [ios-app/](ios-app/README.md) | `ios/` | Native SwiftUI-App für iOS: Einrichtung, Anmeldung, Historie, Live-Updates, Scanner, Fotoauswahl, Share Extension, PDF-Erzeugung; Alltag-Bereiche Archiv, Dokumentansicht und Pflege, Rechnungen mit GiroCode und SevDesk, Empfänger ([bereiche.md](ios-app/bereiche.md), [archiv-und-pflege.md](ios-app/archiv-und-pflege.md), [rechnungen-und-sevdesk.md](ios-app/rechnungen-und-sevdesk.md), [empfaenger-und-vorgang.md](ios-app/empfaenger-und-vorgang.md)) |
 
 ## Bewusste Abweichungen vom PRD-Tech-Stack
 

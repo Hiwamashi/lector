@@ -174,7 +174,9 @@ Antwort (200):
       "page_limit_approved": false,
       "created_at": "2026-10-12T10:30:45Z",
       "started_at": "2026-10-12T10:30:50Z",
-      "finished_at": "2026-10-12T10:31:15Z"
+      "finished_at": "2026-10-12T10:31:15Z",
+      "paperless_id": 1234,
+      "paperless_link": "linked"
     }
   ],
   "counts": {
@@ -199,6 +201,8 @@ Antwort (200):
 - `offset`: Startposition (ab 0). Wird auf Werte ≥ 0 begrenzt.
 
 Die Antwort nennt die tatsächlich verwendeten `limit` und `offset`. `counts` gilt ungefiltert für den gesamten Bestand (alle Zustände, alle Zeiträume).
+
+**Paperless-Bezug (Liste und Detail):** Jeder Vorgang trägt `paperless_id` (Ganzzahl oder `null`) und `paperless_link` (Text oder `null`). Beide Werte stammen aus dem Vorgang selbst, es gibt keine Abfrage bei Paperless. `paperless_link` ist einer der Zustände der Verknüpfung (u. a. `linked`, `linked_by_name`, `pending`, `missing`); `null` heißt „noch nicht betrachtet“, etwa bei laufenden, fehlgeschlagenen oder verworfenen Vorgängen. Die App zeigt „In Paperless ansehen“ nur bei `linked` oder `linked_by_name`, gesetztem `paperless_id` und aktivem Bereich `archive`. Ältere Server liefern die Felder nicht; Clients müssen sie als optional lesen.
 
 **Fehler:**
 
@@ -231,7 +235,9 @@ Antwort (200):
     "page_limit_approved": false,
     "created_at": "2026-10-12T10:30:45Z",
     "started_at": "2026-10-12T10:30:50Z",
-    "finished_at": "2026-10-12T10:31:15Z"
+    "finished_at": "2026-10-12T10:31:15Z",
+    "paperless_id": 1234,
+    "paperless_link": "linked"
   },
   "events": [
     {
@@ -618,7 +624,7 @@ Die Rechnungsrouten verlangen den Bereich `invoices`; die SevDesk-Routen (Export
 #### Rechnungsliste
 
 ```
-GET /api/v1/invoices?q=<Text>&open=<true|false>&sort=<Spalte>&dir=<asc|desc>
+GET /api/v1/invoices?q=<Text>&open=<true|false>&sort=<Spalte>&dir=<asc|desc>&limit=<1-200>&offset=<ab 0>
 Authorization: Bearer <token>
 ```
 
@@ -626,6 +632,8 @@ Authorization: Bearer <token>
 - `open`: `true` liefert nur Rechnungen, die noch nicht überwiesen sind.
 - `sort`: `date` (Standard), `title`, `correspondent`, `amount`, `giro`, `sevdesk`, `paid`. Unbekannte Werte gelten als `date`.
 - `dir`: `asc` oder `desc` (Standard `desc`; alles außer `asc` gilt als `desc`).
+- `limit`: Einträge pro Anfrage (1–200, Standard 200). Wird auf diesen Bereich begrenzt, größere oder kleinere Werte werden nicht abgelehnt.
+- `offset`: Startposition (ab 0). Wird auf Werte ≥ 0 begrenzt.
 
 Trefferauswahl und Reihenfolge kommen aus derselben Funktion wie die Übersicht der Weboberfläche (`overview_context`).
 
@@ -649,11 +657,13 @@ Antwort (200), gekürzt. Werte sind Beispiele:
     }
   ],
   "limit": 200,
+  "offset": 0,
   "truncated": false
 }
 ```
 
-- `limit`, `truncated`: Die Liste umfasst höchstens `limit` Rechnungen (wie die Web-Übersicht ohne Suchtext). `truncated` ist `true`, wenn diese Grenze erreicht wurde; der Filter `open` greift schon vor der Grenze.
+- `limit`, `offset`, `truncated`: Die Seite umfasst höchstens `limit` Rechnungen ab `offset` und nennt die tatsächlich verwendeten Werte. `truncated` ist genau dann `true`, wenn nach dieser Seite weitere Rechnungen folgen (der Server lädt eine Zeile mehr). Der Filter `open` greift schon vor der Seitengrenze.
+- **Blättern:** Die Folgeseite ist `offset = offset + limit`, bis `truncated` `false` ist. Die Sortierung hat als Nachrang die Rechnungs-`id`, daher überschneiden sich Seiten auch bei gleichem Datum nicht. Ohne `limit` und `offset` bleibt der Aufruf wie bisher (erste 200).
 - `giro_status`: `none`, `ready`, `edited`, `failed`.
 - `sevdesk_status`: `none`, `queued`, `exporting`, `exported`, `failed`, `uncertain`, `review`, `dismissed`.
 - `sevdesk` (nur bei aktivem SevDesk): `context` (`bucket`: `it`, `unsure`, `not_it` oder `unknown`; `confidence`, `source`, `detail`), `match` (`state`, `voucher_id`, `score`), `blockers` (`hard`, `reasons`).

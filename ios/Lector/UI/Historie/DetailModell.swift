@@ -30,6 +30,10 @@ final class DetailModell {
     /// Der Vorgang war nicht mehr angehalten (409). Der Stand wurde nachgeladen.
     private(set) var hinweis: String?
     private(set) var entscheidetGerade = false
+    /// Das Archiv wird angeboten (`GET /api/v1/features`). Erst bekannt, wenn der Vorgang mit
+    /// einem Paperless-Dokument verknüpft ist; bis dahin `false` (D9).
+    private(set) var archivAktiv = false
+    private var archivGeprueft = false
 
     private let client: APIClient
     /// Meldet jeden frischen Stand an die Historie (Liste und Zähler).
@@ -43,6 +47,32 @@ final class DetailModell {
 
     var istAngehalten: Bool { dokument.zustand == .blocked }
 
+    /// Bezeichnungen der Verknüpfung wie im Web (`paperless_link_labels`); `—` ohne Angabe,
+    /// unbekannte Werte erscheinen roh.
+    static func verknuepfungText(_ link: String?) -> String {
+        switch link {
+        case nil: "—"
+        case "pending": "wartet"
+        case "linked", "linked_by_name": "verknüpft"
+        case "not_found": "nicht gefunden"
+        case "missing": "nicht mehr vorhanden"
+        case let anderer?: anderer
+        }
+    }
+
+    var verknuepfungText: String { Self.verknuepfungText(dokument.paperlessLink) }
+
+    /// Kennung des Paperless-Dokuments, wenn „In Paperless ansehen“ gilt: verknüpft (`linked` oder
+    /// `linked_by_name`), Kennung gesetzt und Archiv angeboten.
+    var paperlessZiel: Int? {
+        guard archivAktiv, let id = dokument.paperlessId,
+              dokument.paperlessLink == "linked" || dokument.paperlessLink == "linked_by_name" else { return nil }
+        return id
+    }
+
+    /// „Original ansehen“ statt Paperless. Ob die Datei noch da ist, zeigt der Betrachter (`original_missing`).
+    var originalAnbieten: Bool { paperlessZiel == nil }
+
     func laden() async {
         laedt = true
         defer { laedt = false }
@@ -52,10 +82,21 @@ final class DetailModell {
             uebernehmen(detail)
             fehler = nil
             await aktualisiert(detail.document)
+            await archivPruefen()
         } catch {
             guard !Task.isCancelled else { return }
             fehler = HistorieFehler.text(fuer: error)
         }
+    }
+
+    /// Fragt die Funktionsauskunft, aber nur für einen verknüpften Vorgang und nur einmal erfolgreich.
+    /// Ein Fehler lässt `archivAktiv` auf `false`: Dann bleibt das Original der Weg.
+    private func archivPruefen() async {
+        guard !archivGeprueft, dokument.paperlessId != nil,
+              dokument.paperlessLink == "linked" || dokument.paperlessLink == "linked_by_name" else { return }
+        guard let funktionen = try? await client.funktionen() else { return }
+        archivAktiv = funktionen.archive
+        archivGeprueft = true
     }
 
     private func uebernehmen(_ detail: DokumentDetailDTO) {
@@ -80,7 +121,7 @@ final class DetailModell {
             dokument = antwort.document
             await aktualisiert(antwort.document)
             await laden()
-        } catch APIFehler.server(_, .nichtAngehalten, _) {
+        } catch APIFehler.server(_, .nichtAngehalten, _, _) {
             hinweis = "Der Vorgang ist nicht mehr angehalten. Er wurde inzwischen anderweitig entschieden."
             await laden()
         } catch {

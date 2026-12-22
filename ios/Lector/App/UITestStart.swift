@@ -20,6 +20,10 @@ import UIKit
 ///   und Fotoauswahl und übergibt drei erzeugte Bilder.
 /// - `-UITEST_TESTSCAN`: Im Menü erscheint „Testscan übergeben“; es öffnet statt der Kamera eine
 ///   Vollbild-Ansicht mit „Speichern“ und „Abbrechen“ und nimmt denselben Weg wie der echte Scanner.
+/// - `-UITEST_BEREICHE <liste>`: Bereiche, die `GET /api/v1/features` der Attrappe anbietet,
+///   kommagetrennt: `archiv`, `rechnungen`, `empfaenger`, `vorschlaege` (KI-Vorschlag), `sevdesk` oder
+///   `alle`. Ohne das Argument bietet die Attrappe keinen Bereich an (nur der Eingang erscheint).
+///   Die Antworten der Bereiche liegen je Bereich in `UITestArchiv`, `UITestRechnungen`, `UITestEmpfaenger`.
 /// - `-UITEST_UPLOAD_FEHLER`: Der erste Upload scheitert wie ohne Netz, alle weiteren gelingen.
 /// - `-UITEST_UPLOAD_ABGELEHNT`: Der Dienst lehnt jede hochgeladene Datei ab (`unsupported_format`).
 enum UITestStart {
@@ -35,6 +39,9 @@ enum UITestStart {
         start.uploadFehler = argumente.contains("-UITEST_UPLOAD_FEHLER")
         start.uploadAbgelehnt = argumente.contains("-UITEST_UPLOAD_ABGELEHNT")
         start.webAbbruch = argumente.contains("-UITEST_WEB_ABBRUCH")
+        if let text = UserDefaults.standard.string(forKey: "UITEST_BEREICHE") {
+            start.bereiche = UITestBereich.schluessel(aus: text)
+        }
         if let text = UserDefaults.standard.string(forKey: "UITEST_AUTH_MODUS") {
             start.authModus = AuthModus(rawValue: text)
         }
@@ -93,6 +100,10 @@ struct UITestWebAnmeldung: WebAnmeldung {
 ///   `invalid_credentials`. Die Passwort-Anmeldung `/api/v1/login` gibt es nicht (404).
 /// - `POST /api/v1/logout` → 204. Unbekannte Pfade → 404 `not_found`.
 ///
+/// - `GET /api/v1/features`: die Bereiche aus `-UITEST_BEREICHE`. Die Endpunkte eines abgeschalteten
+///   Bereichs antworten 404 `feature_disabled`; die der angebotenen Bereiche beantworten die
+///   Dateien `UITestArchiv`, `UITestRechnungen` und `UITestEmpfaenger` (siehe `UITestBereiche.swift`).
+///
 /// - `GET /api/v1/documents`, `GET /api/v1/documents/{id}`, `POST …/release|discard`: die
 ///   Vorgänge aus `UITestDienst` (Filter, Seiten, Zähler wie der echte Dienst).
 ///
@@ -132,7 +143,10 @@ struct UITestTransport: Transport {
             return antwort(204, "", request)
         case ("GET", "/api/v1/documents"):
             return antwort(200, dienst.liste(query: request.url?.query ?? ""), request)
+        case ("GET", "/api/v1/features"):
+            return antwort(200, dienst.funktionenAntwort(), request)
         default:
+            if let treffer = alltagAntwort(request) { return treffer }
             if let treffer = dokumentPfad(pfad, methode: request.httpMethod ?? "GET") { return treffer(request) }
             return fehler(404, "not_found", "Nicht gefunden.", request)
         }
@@ -162,11 +176,11 @@ struct UITestTransport: Transport {
         }
     }
 
-    private func fehler(_ status: Int, _ code: String, _ meldung: String, _ request: URLRequest) -> (Data, HTTPURLResponse) {
+    func fehler(_ status: Int, _ code: String, _ meldung: String, _ request: URLRequest) -> (Data, HTTPURLResponse) {
         antwort(status, #"{"error":{"code":"\#(code)","message":"\#(meldung)"}}"#, request)
     }
 
-    private func antwort(_ status: Int, _ text: String, _ request: URLRequest) -> (Data, HTTPURLResponse) {
+    func antwort(_ status: Int, _ text: String, _ request: URLRequest) -> (Data, HTTPURLResponse) {
         let http = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
         return (Data(text.utf8), http)
     }
@@ -198,9 +212,16 @@ final class UITestDienst: @unchecked Sendable {
     private let uploadFehler: Bool
     private let uploadAbgelehnt: Bool
     private let uploads = Mutex(0)
+    /// Angebotene Bereiche (Schlüssel von `/api/v1/features`).
+    let bereiche: Set<String>
+    /// Zustand je Bereich; jede Datei `UITest<Bereich>.swift` füllt ihren Teil.
+    let archiv = UITestArchivStand()
+    let rechnungen = UITestRechnungenStand()
+    let empfaenger = UITestEmpfaengerStand()
 
-    init(live: Bool, uploadFehler: Bool = false, uploadAbgelehnt: Bool = false, jetzt: Date = .now) {
+    init(live: Bool, uploadFehler: Bool = false, uploadAbgelehnt: Bool = false, bereiche: Set<String> = [], jetzt: Date = .now) {
         self.live = live
+        self.bereiche = bereiche
         self.uploadFehler = uploadFehler
         self.uploadAbgelehnt = uploadAbgelehnt
         func vor(_ stunden: Double) -> Date { jetzt.addingTimeInterval(-stunden * 3600) }

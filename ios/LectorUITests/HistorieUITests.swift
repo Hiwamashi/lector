@@ -58,7 +58,11 @@ final class HistorieUITests: XCTestCase {
     @MainActor
     func testFilterNachZeitraum() {
         let app = starten()
+        XCTAssertTrue(zeile(app, 7).waitForExistence(timeout: 10))
+        // Der älteste Vorgang steht ganz unten; die Liste baut ihn erst beim Scrollen auf.
+        if !zeile(app, 1).exists { app.swipeUp() }
         XCTAssertTrue(zeile(app, 1).waitForExistence(timeout: 10), "Der alte Vorgang ist ohne Zeitraumfilter sichtbar")
+        app.swipeDown()
         app.buttons["historie.zeitraum"].tap()
         app.buttons["Letzte 24 h"].tap()
         let verschwunden = NSPredicate(format: "exists == false")
@@ -116,6 +120,8 @@ final class HistorieUITests: XCTestCase {
         let app = starten()
         oeffnen(app, 2)
         XCTAssertTrue(app.staticTexts["Verlauf"].waitForExistence(timeout: 10))
+        // Mit der Zeile „Paperless“ und dem Link zum Original liegt der Verlauf unter der Falz.
+        app.swipeUp()
         XCTAssertTrue(app.staticTexts["Texterkennung"].waitForExistence(timeout: 5), "Verlaufseintrag fehlt")
         XCTAssertFalse(app.buttons["detail.freigeben"].exists, "Nur angehaltene Vorgänge bieten Entscheidungen")
     }

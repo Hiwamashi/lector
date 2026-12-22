@@ -1,8 +1,11 @@
 import PhotosUI
 import SwiftUI
 
-/// Rahmen der angemeldeten App: Navigation, Einstellungen und die Historie. Die Live-Aktualisierung
-/// läuft nur, solange die App im Vordergrund ist (D11).
+/// Rahmen der angemeldeten App (`ios-alltag` D1): eine `TabView` mit Eingang (die bisherige Historie),
+/// Archiv, Rechnungen und Empfänger, je ein `NavigationStack`. Archiv, Rechnungen und Empfänger
+/// erscheinen nur, wenn der Dienst den Bereich anbietet (`BereichsModell`); ohne sie bleibt die
+/// Tab-Leiste verborgen (die `TabView` bleibt, damit der Eingang stabil ist) und die App sieht aus wie zuvor. Die eine Live-Verbindung (`LiveZentrale`)
+/// läuft nur, solange die App im Vordergrund ist (D7).
 struct HauptAnsicht: View {
     /// Inhalt der Vollbild-Ansicht; `testscan` ersetzt in Debug die Kamera (UI-Tests).
     private enum Scannerart: Identifiable {
@@ -17,6 +20,9 @@ struct HauptAnsicht: View {
     let sitzung: SitzungsModell
     let client: APIClient
     @State private var historie: HistorieModell
+    @State private var bereiche: BereichsModell
+    @State private var live: LiveZentrale
+    @State private var reiter: Bereich = .eingang
     @State private var einstellungenOffen = false
     @State private var erfassung: ErfassungsModell?
     /// Das Modell des geöffneten Blatts; `erfassung` ist beim Schließen schon wieder `nil`.
@@ -31,10 +37,97 @@ struct HauptAnsicht: View {
     init(sitzung: SitzungsModell, client: APIClient, ereignisQuelle: any EreignisQuelle) {
         self.sitzung = sitzung
         self.client = client
-        _historie = State(initialValue: HistorieModell(client: client, strom: EreignisStrom(client: client, quelle: ereignisQuelle)))
+        let zentrale = LiveZentrale(strom: EreignisStrom(client: client, quelle: ereignisQuelle))
+        _live = State(initialValue: zentrale)
+        _historie = State(initialValue: HistorieModell(client: client, live: zentrale))
+        _bereiche = State(initialValue: BereichsModell(client: client))
     }
 
     var body: some View {
+        // Immer die TabView, damit der Eingang seine Identität (und einen offenen Vorgang) behält, wenn
+        // `/features` erst später Bereiche meldet. Mit nur dem Eingang bleibt die Tab-Leiste verborgen.
+        reiterAnsicht
+        .sheet(isPresented: $einstellungenOffen) {
+            EinstellungenAnsicht(sitzung: sitzung)
+        }
+        .task {
+            // Reste früherer Läufe (Absturz, abgelaufene Sitzung mit offenem Blatt) wegräumen.
+            ErfassungsModell.verwaisteAufraeumen(ausser: offeneErfassung?.arbeitsordner)
+            DateiAblage.verwaisteAufraeumen()
+            if szene == .active { vordergrund() }
+        }
+        .onChange(of: szene) { _, neu in
+            switch neu {
+            case .active: vordergrund()
+            case .background: hintergrund()
+            default: break
+            }
+        }
+        .onChange(of: bereiche.sichtbareBereiche) { _, sichtbar in
+            // Der gewählte Bereich wurde abgeschaltet: zurück zum Eingang.
+            if !sichtbar.contains(reiter) { reiter = .eingang }
+        }
+        .onDisappear { hintergrund() }
+    }
+
+    private var reiterAnsicht: some View {
+        TabView(selection: $reiter) {
+            Tab("Eingang", systemImage: "tray", value: Bereich.eingang) {
+                eingang
+                    .toolbarVisibility(bereiche.sichtbareBereiche.count > 1 ? .automatic : .hidden, for: .tabBar)
+            }
+            if bereiche.archivAktiv {
+                Tab("Archiv", systemImage: "archivebox", value: Bereich.archiv) {
+                    NavigationStack {
+                        ArchivAnsicht(client: client, bereiche: bereiche, live: live)
+                            .toolbar { einstellungenKnopf }
+                            .zielNavigation(client: client, bereiche: bereiche, live: live, dokument: false)
+                    }
+                }
+            }
+            if bereiche.rechnungenAktiv {
+                Tab("Rechnungen", systemImage: "eurosign.circle", value: Bereich.rechnungen) {
+                    NavigationStack {
+                        RechnungsListenAnsicht(client: client, bereiche: bereiche, live: live)
+                            .toolbar { einstellungenKnopf }
+                            .zielNavigation(client: client, bereiche: bereiche, live: live, rechnung: false)
+                    }
+                }
+            }
+            if bereiche.empfaengerAktiv {
+                Tab("Empfänger", systemImage: "person.crop.circle", value: Bereich.empfaenger) {
+                    NavigationStack {
+                        EmpfaengerAnsicht(client: client, bereiche: bereiche, live: live)
+                            .toolbar { einstellungenKnopf }
+                            .zielNavigation(client: client, bereiche: bereiche, live: live)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Einstellungen sind in jedem Reiter erreichbar.
+    @ToolbarContentBuilder
+    private var einstellungenKnopf: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Einstellungen", systemImage: "gearshape") { einstellungenOffen = true }
+                .accessibilityIdentifier("haupt.einstellungen")
+        }
+    }
+
+    /// App im Vordergrund: erst die Historie abonnieren (sie lädt und liest), dann die Verbindung öffnen.
+    private func vordergrund() {
+        historie.vordergrund()
+        live.starten()
+        Task { await bereiche.vordergrund() }
+    }
+
+    private func hintergrund() {
+        historie.hintergrund()
+        live.stoppen()
+    }
+
+    private var eingang: some View {
         NavigationStack {
             VStack(spacing: 8) {
                 if let hinweis = sitzung.serverHinweis {
@@ -42,14 +135,17 @@ struct HauptAnsicht: View {
                         .padding(.horizontal)
                         .accessibilityIdentifier("haupt.hinweis")
                 }
+                if let hinweis = bereiche.hinweis {
+                    Fehlerflaeche(text: hinweis)
+                        .padding(.horizontal)
+                        .accessibilityIdentifier("haupt.bereicheHinweis")
+                }
                 HistorieAnsicht(modell: historie, client: client)
             }
             .navigationTitle("Lector")
+            .zielNavigation(client: client, bereiche: bereiche, live: live)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Einstellungen", systemImage: "gearshape") { einstellungenOffen = true }
-                        .accessibilityIdentifier("haupt.einstellungen")
-                }
+                einstellungenKnopf
                 ToolbarItem(placement: .topBarLeading) {
                     Menu("Beleg übergeben", systemImage: "plus") {
                         if DokumentScanner.unterstuetzt {
@@ -72,9 +168,6 @@ struct HauptAnsicht: View {
                     .accessibilityIdentifier("haupt.hinzufuegen")
                 }
             }
-            .sheet(isPresented: $einstellungenOffen) {
-                EinstellungenAnsicht(sitzung: sitzung)
-            }
             .fullScreenCover(item: $scannerArt, onDismiss: scannerGeschlossen) { art in
                 scannerInhalt(art)
             }
@@ -89,19 +182,6 @@ struct HauptAnsicht: View {
             }
         }
         .accessibilityIdentifier("haupt.historie")
-        .task {
-            // Reste früherer Läufe (Absturz, abgelaufene Sitzung mit offenem Blatt) wegräumen.
-            ErfassungsModell.verwaisteAufraeumen(ausser: offeneErfassung?.arbeitsordner)
-            if szene == .active { historie.vordergrund() }
-        }
-        .onChange(of: szene) { _, neu in
-            switch neu {
-            case .active: historie.vordergrund()
-            case .background: historie.hintergrund()
-            default: break
-            }
-        }
-        .onDisappear { historie.hintergrund() }
     }
 
     // MARK: Erfassung

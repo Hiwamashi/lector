@@ -44,9 +44,19 @@ struct URLSessionEreignisQuelle: EreignisQuelle {
 enum StromMeldung: Equatable, Sendable {
     /// Ein Vorgang hat sich geändert (`data: doc:<id>`).
     case dokument(Int)
+    /// Ein Paperless-Dokument wurde über Lector geändert (`data: pl:<paperless_id>`: Metadaten,
+    /// Notiz, Löschen). Die Kennung ist die von Paperless, nicht die des Vorgangs.
+    case paperless(Int)
+    /// Eine Rechnung wurde synchronisiert oder geändert (`data: inv:<id>`).
+    case rechnung(Int)
+    /// Ein Empfänger-Stand hat sich geändert (`data: rec:<id>`, Kennung des Paperless-Dokuments).
+    case empfaenger(Int)
     /// Die Verbindung wurde nach einem Abbruch neu aufgebaut: Die Liste muss vollständig neu
     /// geladen werden, weil in der Zwischenzeit Meldungen verloren gegangen sein können.
     case wiederaufgebaut
+    /// Nur lokal, nie vom Dienst: Die App hat das Paperless-Dokument mit dieser Kennung gelöscht
+    /// (`DokumentModell.loeschen()`). Listen und Details anderer Bereiche entfernen ihren Eintrag.
+    case geloescht(Int)
 }
 
 /// Setzt Bytes zu Zeilen zusammen (`\n`, `\r\n` und `\r` trennen) und ordnet sie ein. Arbeitet
@@ -55,7 +65,10 @@ struct ZeilenLeser {
     enum Zeile: Equatable {
         case kommentar
         case dokument(Int)
-        /// Leere Zeile, anderes Präfix (`inv:`, `rec:`, `batch:`) oder anderes Feld.
+        case paperless(Int)
+        case rechnung(Int)
+        case empfaenger(Int)
+        /// Leere Zeile, anderes Präfix (`batch:`) oder anderes Feld.
         case ignoriert
     }
 
@@ -84,12 +97,19 @@ struct ZeilenLeser {
         if zeile.hasPrefix(":") { return .kommentar }
         guard zeile.hasPrefix("data:") else { return .ignoriert }
         let wert = zeile.dropFirst("data:".count).trimmingCharacters(in: .whitespaces)
-        guard wert.hasPrefix("doc:"), let id = Int(wert.dropFirst("doc:".count)) else { return .ignoriert }
-        return .dokument(id)
+        let praefixe: [(String, (Int) -> Zeile)] = [
+            ("doc:", Zeile.dokument), ("pl:", Zeile.paperless), ("inv:", Zeile.rechnung), ("rec:", Zeile.empfaenger),
+        ]
+        for (praefix, bauen) in praefixe where wert.hasPrefix(praefix) {
+            guard let id = Int(wert.dropFirst(praefix.count)) else { return .ignoriert }
+            return bauen(id)
+        }
+        return .ignoriert
     }
 }
 
-/// Liest `/events` (Server-Sent Events) und meldet geänderte Vorgänge (D11). Bricht die Verbindung
+/// Liest `/events` (Server-Sent Events) und meldet geänderte Vorgänge, Dokumente, Rechnungen und
+/// Empfänger (D11, `ios-alltag` D7). Die App hält genau eine Verbindung (`LiveZentrale`). Bricht die Verbindung
 /// ab oder endet sie, wird sie mit wachsender Wartezeit neu aufgebaut und danach
 /// `.wiederaufgebaut` gemeldet. Ein 401 beendet den Strom (die Sitzung ist dann abgelaufen).
 /// Das Beenden der Verbraucher-Aufgabe (Wechsel in den Hintergrund) schließt die Verbindung.
@@ -170,6 +190,9 @@ struct EreignisStrom: Sendable {
             if !gesehen { gesehen = true; erstesZeichen() }
             switch leser.aufnehmen(byte) {
             case .dokument(let id): fortsetzung.yield(.dokument(id))
+            case .paperless(let id): fortsetzung.yield(.paperless(id))
+            case .rechnung(let id): fortsetzung.yield(.rechnung(id))
+            case .empfaenger(let id): fortsetzung.yield(.empfaenger(id))
             case .kommentar, .ignoriert, nil: break
             }
         }
