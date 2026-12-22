@@ -43,8 +43,9 @@ Im Bearbeiten-Modus MUSS der Nutzer für Korrespondent, Dokumenttyp und Tags ein
 Eintrag wählen oder einen neuen Namen eingeben können. Gibt es den Namen ohne Rücksicht auf
 Groß- und Kleinschreibung schon, MUSS Lector den vorhandenen Eintrag verwenden. Sonst MUSS Lector
 den Eintrag beim Speichern in Paperless anlegen, und zwar ohne automatische Zuordnung. Die
-Ansicht MUSS vor dem Speichern erkennbar machen, welche Einträge neu angelegt werden. Umbenennen,
-Zusammenführen und Löschen von Stammdaten DARF Lector in diesem Change NICHT anbieten.
+Ansicht MUSS vor dem Speichern erkennbar machen, welche Einträge neu angelegt werden. Umbenennen
+und Löschen von Stammdaten sowie das Zusammenführen von Tags und Dokumenttypen DARF Lector NICHT
+anbieten. Das Zusammenführen von Korrespondenten regelt `korrespondenten-zusammenfuehren`.
 
 #### Scenario: Neuer Korrespondent
 
@@ -67,6 +68,12 @@ Zusammenführen und Löschen von Stammdaten DARF Lector in diesem Change NICHT a
 
 - **WHEN** Paperless das Anlegen eines neuen Tags ablehnt
 - **THEN** ändert Lector das Dokument nicht und zeigt den Fehler samt den Eingaben
+
+#### Scenario: Kein Umbenennen im Bearbeiten-Modus
+
+- **WHEN** der Nutzer ein Dokument bearbeitet
+- **THEN** bietet die Ansicht kein Umbenennen oder Löschen von Korrespondenten, Dokumenttypen oder
+  Tags an
 
 ### Requirement: Konflikte mit Änderungen in Paperless werden erkannt
 
