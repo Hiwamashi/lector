@@ -46,7 +46,7 @@ Prüfbefehle: `uv run pytest -q -p no:cacheprovider` (gezielt, ganze Suite am En
 - [x] 4.1 Routen nach D8, Weiterleitung der alten Adressen, Rückgängig nur unter der eigenen Art.
   Prüfen: Tests in `tests/test_korrespondenten_web.py` (angepasst auf die neuen Pfade, alte Pfade
   als Weiterleitung) und neue Tests für Dokumenttypen und Tags.
-- [ ] 4.2 Templates mit Reitern, Kennzeichnung geschützter Einträge, Farbe, Ober-Tag und Posteingang
+- [x] 4.2 Templates mit Reitern, Kennzeichnung geschützter Einträge, Farbe, Ober-Tag und Posteingang
   bei Tags, Hinweise in der Rückfrage. Link im Archiv umbenannt. Prüfen: Sichtprüfung nach dem
   Rollout bei 1440 und 390 px, hell und dunkel. HTML-Tests für Kennzeichnung und Hinweise.
 - [x] 4.3 Doku aktualisieren:
@@ -59,7 +59,7 @@ Prüfbefehle: `uv run pytest -q -p no:cacheprovider` (gezielt, ganze Suite am En
 
 ## 5. Rollout und Abnahme
 
-- [ ] 5.1 PR, Merge nach Freigabe, Image, Komodo. Prüfen: Die Seite lädt alle drei Bereiche, und die
+- [x] 5.1 PR, Merge nach Freigabe, Image, Komodo. Prüfen: Die Seite lädt alle drei Bereiche, und die
   Tag-Suche zeigt die Tags mit Begründungstext als Kandidaten.
 - [ ] 5.2 Abnahme mit dem Nutzer: die Tags mit Begründungstext bereinigen, Rückgängig bei einem Tag
   ausprobieren. Prüfen: Ergebnis in `prd/PROGRESS.md`.

@@ -2513,6 +2513,14 @@ MERGE_VERDICT_LABELS = {
     "verschieden": "Wahrscheinlich verschieden",
     None: "Nur Namensvergleich",
 }
+
+def _verdict_label(kind: MasterKind, verdict: str | None) -> str:
+    """Anzeigetext des KI-Urteils; „Organisation“ passt nur zu Korrespondenten."""
+    if verdict == "gleich" and kind.key != "correspondent":
+        return "Wahrscheinlich dasselbe"
+    return MERGE_VERDICT_LABELS.get(verdict, MERGE_VERDICT_LABELS[None])
+
+
 # HTTP-Status je Fehlerart, wenn eine Aktion die Seite mit Fehlermeldung neu zeigt.
 _MERGE_ERROR_STATUS = {
     "rechte": 403,
@@ -2669,7 +2677,7 @@ def _merge_groups(
                 "ids": ids,
                 "key": ",".join(map(str, ids)),
                 "verdict": g.verdict,
-                "verdict_label": MERGE_VERDICT_LABELS.get(g.verdict, MERGE_VERDICT_LABELS[None]),
+                "verdict_label": _verdict_label(kind, g.verdict),
                 "confidence": round(g.confidence * 100) if g.confidence is not None else None,
                 "reason": g.reason,
                 "source": g.source,

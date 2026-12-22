@@ -225,6 +225,7 @@ def test_geschuetztes_tag_wird_bleibender_eintrag_und_als_quelle_abgelehnt(env):
     )
     gruppe = _gruppe(c.get(f"{ROOT}/tags").text, "10,11")
     assert 'name="target" value="10" checked' in gruppe and "von Lector verwendet" in gruppe
+    assert "Wahrscheinlich dasselbe" in gruppe and "Organisation" not in gruppe
     resp = c.post(f"{ROOT}/tags/zusammenfuehren", data={"target": "11", "source": "10", "bestaetigt": "1"})  # noqa: E501
     assert resp.status_code == 409 and "wird von Lector verwendet" in resp.text
     resp = c.get(f"{ROOT}/tags/zusammenfuehren?target=11&source=10")
