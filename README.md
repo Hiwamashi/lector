@@ -219,8 +219,11 @@ Lokal testen, ohne etwas zu pushen:
 docker buildx build --platform linux/arm64 -t lector:dev --load .
 ```
 
-Das Ausrollen auf dem NAS übernimmt Komodo, das neue `latest`-Images selbst erkennt
-(Repository `nas-stacks`). Solange Komodo nicht läuft, manuell im Stack-Ordner:
+Das Ausrollen auf dem NAS übernimmt Komodo auf der KIT-Plattform
+(`https://komodo.krinke-it.cloud`, Anmeldung per SSO über Authentik). Die Prozedur
+„Global Auto Update“ zieht neue `latest`-Images täglich um 04:00. Sofort ausrollen: Stack
+`paperless-ngx-stack` → Service `lector` → **Pull**, dann **Deploy**. Ohne Komodo manuell im
+Stack-Ordner:
 
 ```bash
 sudo docker compose pull lector && sudo docker compose up -d lector

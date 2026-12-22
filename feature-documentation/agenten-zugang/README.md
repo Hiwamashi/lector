@@ -38,4 +38,5 @@ hochladen und keine Rechte oder Mail-Regeln verwalten.
   Import. Der MCP-Zugang ist für Fragen und Aufgaben im Dialog.
 - Keine semantische Suche (Embeddings): Sie bräuchte einen Indexierungs-Token mit
   Lesezugriff auf alles.
-- Komodo, ntfy und das Ausrollen auf dem NAS: Repository `nas-stacks`.
+- Ausrollen auf dem NAS: Komodo auf der KIT-Plattform (`komodo.krinke-it.cloud`), siehe
+  `registry-deployment.md`. ntfy: Repository `nas-stacks`.

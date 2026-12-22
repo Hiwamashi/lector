@@ -3,7 +3,7 @@
 Lector wird nicht auf dem NAS und nicht mehr auf dem Entwicklungsrechner gebaut. Der Workflow
 `.github/workflows/image.yml` baut bei jedem bildrelevanten Push auf `main` ein Multi-Arch-Image
 und schiebt es in die Scaleway-Registry. Er ist der **einzige** Weg in die Registry. Das NAS
-rollt jedes neue `latest` automatisch aus (Komodo, Repository `nas-stacks`).
+rollt jedes neue `latest` automatisch aus (Komodo auf der KIT-Plattform, `komodo.krinke-it.cloud`).
 
 Anforderungen: Spec `image-auslieferung`. Test: `tests/test_image_workflow.py`.
 
@@ -105,11 +105,21 @@ eintragen.
 
 ## Ausrollen und Rollback
 
-Ausrollen, Rollback und Benachrichtigung beschreibt das Repository `nas-stacks`
-(`komodo/README.md`). Seit 2026-12-22 läuft Komodo auf der KIT-Plattform unter
-`komodo.krinke-it.cloud` (Anmeldung per SSO über Authentik); Lector ist dort der Service `lector`
-im Stack `paperless-ngx-stack` auf dem Server `nas`. Das alte Komodo unter `komodo.nerd-wg.eu`
-ist abgeschaltet. Kurzfassung Rollback: im Stack `lector:latest` durch das zuletzt
+Seit 2026-12-22 läuft Komodo auf der KIT-Plattform; das alte Komodo unter `komodo.nerd-wg.eu`
+ist abgeschaltet. Die Beschreibung in `nas-stacks/komodo/README.md` gilt für die alte Instanz.
+
+| Feld | Wert |
+|---|---|
+| Oberfläche | `https://komodo.krinke-it.cloud` (Komodo v2) |
+| Anmeldung | SSO über Authentik (`login.krinke-it.cloud`), Knopf „Oidc“; freigeschaltet für die Gruppe `admin` |
+| Server | `nas` |
+| Stack | `paperless-ngx-stack` (Files on Server, Verzeichnis und Project Name wie bisher) |
+| Service | `lector` |
+| Automatik | Prozedur „Global Auto Update“, täglich 04:00 |
+
+Sofort ausrollen (etwa nach einem Merge): Stack `paperless-ngx-stack` öffnen, beim Service
+`lector` erst **Pull**, dann **Deploy**. Unter *Updates* erscheinen `PullStackService` und
+`DeployStackService` mit Status *Complete*. Danach `/healthz` prüfen. Kurzfassung Rollback: im Stack `lector:latest` durch das zuletzt
 funktionierende `lector:git-<sha7>` ersetzen und neu deployen. Die verfügbaren Tags zeigt
 `scw registry tag list image-id=<id> region=nl-ams` bzw. die Scaleway-Konsole.
 
