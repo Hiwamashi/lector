@@ -180,6 +180,49 @@ dem Change `paperless-anmeldung-entfernen` nicht mehr; der Stand vom 2026-10-13 
 
 ---
 
+## 11. Alltagsbereiche (ios-alltag, ab Build 0.1.0 (5))
+
+- [ ] **Reiter nach Funktionsauskunft**  
+  Erwartung: Neben „Eingang“ erscheinen „Archiv“, „Rechnungen“ und „Empfänger“, sofern der Dienst die Funktion meldet. Ist nur der Eingang aktiv, bleibt die Reiterleiste verborgen.
+
+- [ ] **Archiv: Suche und Filter**  
+  Ablauf: Suchbegriff eingeben, nach Zeitraum, Korrespondent oder Tag filtern, bis ans Listenende scrollen  
+  Erwartung: Treffer wie in der Web-Oberfläche, beim Scrollen werden weitere Dokumente nachgeladen.
+
+- [ ] **Dokument bearbeiten mit Konflikt**  
+  Ablauf: Dokument in der App öffnen → „Bearbeiten“ → gleichzeitig im Web den Titel ändern → in der App speichern  
+  Erwartung: Die App meldet, dass das Dokument inzwischen geändert wurde, und bietet an, den neuen Stand zu laden; nichts wird still überschrieben.
+
+- [ ] **Neuen Korrespondenten oder Tag beim Bearbeiten anlegen**  
+  Erwartung: Der neue Eintrag steht danach in der Auswahl und am Dokument, auch im Web.
+
+- [ ] **Notiz anlegen und Dokument löschen**  
+  Erwartung: Die Notiz erscheint sofort; Löschen fragt nach und entfernt das Dokument aus Archiv und Listen.
+
+- [ ] **Rechnung: GiroCode mit einer Banking-App einlesen**  
+  Ablauf: offene Rechnung öffnen → GiroCode auf dem Bildschirm mit einer Banking-App (zweites Gerät) scannen  
+  Erwartung: Empfänger, IBAN, Betrag und Verwendungszweck stimmen mit der Rechnung überein.
+
+- [ ] **„Überwiesen“ setzen und Blättern**  
+  Erwartung: Die Rechnung verschwindet aus „offen“; bei mehr als 100 offenen Rechnungen lädt die Liste beim Scrollen die nächste Seite.
+
+- [ ] **SevDesk-Export mit Rückfrage und Belegabgleich**  
+  Ablauf: Rechnung → „An SevDesk übergeben“  
+  Erwartung: Vor dem Export erscheint eine Rückfrage; nach Bestätigung zeigt der Abschnitt den SevDesk-Stand. Der Belegabgleich meldet den Ausgang.
+
+- [ ] **Empfänger mit KI-Vorschlag**  
+  Erwartung: Dokumente ohne Empfänger werden gelistet, der Vorschlag lässt sich übernehmen oder verwerfen.
+
+- [ ] **Vorgang → Paperless-Dokument und Original**  
+  Ablauf: Historie → verarbeiteten Vorgang öffnen → „In Paperless ansehen“, dann „Original ansehen“  
+  Erwartung: Die Dokumentansicht öffnet sich in der App; das Original wird angezeigt.
+
+- [ ] **Live-Aktualisierung über alle Reiter**  
+  Ablauf: im Web eine Rechnung als überwiesen markieren oder ein Dokument umbenennen, während die App offen ist  
+  Erwartung: Die betroffene Liste in der App aktualisiert sich ohne Ziehen zum Aktualisieren.
+
+---
+
 ## Bewertung
 
 **Platz für Datum, Build-Nummer und Gesamtergebnis:**
