@@ -18,7 +18,7 @@ bewusste Abweichungen vom PRD sind in `PROGRESS.md` begründet (u. a. UI-Stack, 
 Drehung der Seiten).
 
 **Prämisse (2026-12-20):** Im Alltag nutzt man nur noch Lector; Paperless ist das Backend. Der Bereich Archiv
-(lesende Suche über alle Paperless-Dokumente, Change `dokument-archiv`) ist im Einsatz. Das Bearbeiten von Metadaten ist mit `metadaten-pflege` im Einsatz; die Grenze steht in `PRODUCT.md`. Die JSON-Schnittstelle für die App deckt seit `app-schnittstelle-alltag` Archiv, Pflege, Rechnungen, SevDesk-Export, Belegabgleich und Empfänger ab.
+(lesende Suche über alle Paperless-Dokumente, Change `dokument-archiv`) ist im Einsatz. Das Bearbeiten von Metadaten ist mit `metadaten-pflege` im Einsatz; die Grenze steht in `PRODUCT.md`. Die JSON-Schnittstelle für die App deckt seit `app-schnittstelle-alltag` Archiv, Pflege, Rechnungen, SevDesk-Export, Belegabgleich und Empfänger ab; die iOS-App nutzt sie seit `ios-alltag` mit eigenen Reitern (Archiv, Rechnungen, Empfänger).
 
 ## Was ist Lector?
 
