@@ -19,6 +19,8 @@ from urllib.parse import unquote
 
 import httpx
 
+from .masterdata_kinds import CORRESPONDENT, MasterKind, get_kind
+
 log = logging.getLogger("lector.paperless")
 
 _DISPOSITION_PARAM = re.compile(
@@ -182,15 +184,8 @@ ID_FILTER_CHUNK = 200
 
 
 def correspondent_snapshot(item: dict) -> dict:
-    """Die Einstellungen eines Korrespondenten (Antwort mit ``full_perms``) zum Wiederanlegen."""
-    return {
-        "name": str(item.get("name") or ""),
-        "match": str(item.get("match") or ""),
-        "matching_algorithm": int(item.get("matching_algorithm") or 0),
-        "is_insensitive": bool(item.get("is_insensitive", True)),
-        "owner": item.get("owner"),
-        "permissions": item.get("permissions"),
-    }
+    """Die Einstellungen eines Korrespondenten (Antwort mit full_perms) zum Wiederanlegen."""
+    return CORRESPONDENT.snapshot(item)
 
 
 class TooManyHitsError(PaperlessError):
@@ -480,29 +475,45 @@ class PaperlessClient:
         user = data.get("user") if isinstance(data, dict) else None
         return isinstance(user, dict) and user.get("is_superuser") is True
 
+    async def list_full(self, kind: MasterKind | str) -> list[dict]:
+        """Alle Einträge der Art mit Dokumentzahl, Einstellungen und Berechtigungen (full_perms).
+
+        Bei Tags enthält jeder Eintrag zusätzlich parent (ID des Ober-Tags) und children.
+        """
+        k = get_kind(kind)
+        return await self._paged(f"/api/{k.path}/", {"full_perms": "true", "page_size": 500})
+
     async def list_correspondents_full(self) -> list[dict]:
         """Alle Korrespondenten mit Dokumentzahl, Zuordnungseinstellungen und Berechtigungen."""
-        return await self._paged("/api/correspondents/", {"full_perms": "true", "page_size": 500})
+        return await self.list_full(CORRESPONDENT)
 
-    async def document_ids_for_correspondent(self, correspondent_id: int) -> list[int]:
-        """IDs aller Dokumente, die dem Korrespondenten zugeordnet sind."""
+    async def list_document_types_full(self) -> list[dict]:
+        return await self.list_full("document_type")
+
+    async def list_tags_full(self) -> list[dict]:
+        return await self.list_full("tag")
+
+    async def document_ids_for(self, kind: MasterKind | str, entry_id: int) -> list[int]:
+        """IDs aller Dokumente, die dem Eintrag der Art zugeordnet sind (Tags: tragen ihn)."""
+        k = get_kind(kind)
         items = await self._paged(
             "/api/documents/",
-            {"correspondent__id": correspondent_id, "fields": "id", "page_size": 500},
+            {k.doc_filter: entry_id, "fields": "id", "page_size": 500},
         )
         return [int(i["id"]) for i in items if i.get("id") is not None]
 
-    async def document_ids_with_correspondent(
-        self, correspondent_id: int, doc_ids: list[int]
+    async def document_ids_with(
+        self, kind: MasterKind | str, entry_id: int, doc_ids: list[int]
     ) -> list[int]:
-        """Teilmenge von ``doc_ids``, die heute noch dem Korrespondenten zugeordnet ist."""
+        """Teilmenge von doc_ids, die heute noch dem Eintrag der Art zugeordnet ist."""
+        k = get_kind(kind)
         found: list[int] = []
         for start in range(0, len(doc_ids), ID_FILTER_CHUNK):
             chunk = doc_ids[start : start + ID_FILTER_CHUNK]
             items = await self._paged(
                 "/api/documents/",
                 {
-                    "correspondent__id": correspondent_id,
+                    k.doc_filter: entry_id,
                     "id__in": ",".join(str(i) for i in chunk),
                     "fields": "id",
                     "page_size": 500,
@@ -511,29 +522,65 @@ class PaperlessClient:
             found.extend(int(i["id"]) for i in items if i.get("id") is not None)
         return found
 
-    async def set_correspondent(self, doc_ids: list[int], correspondent_id: int) -> None:
-        """Hängt Dokumente per Sammeländerung auf den Korrespondenten um (Blöcke zu 500).
+    async def document_ids_for_correspondent(self, correspondent_id: int) -> list[int]:
+        """IDs aller Dokumente, die dem Korrespondenten zugeordnet sind."""
+        return await self.document_ids_for(CORRESPONDENT, correspondent_id)
 
-        Paperless führt ``bulk_edit`` asynchron aus und antwortet mit einer ``task_id``; die
-        Methode wartet je Block auf den Auftrag (``task_timeout``) und wirft ``PaperlessError``,
-        wenn er scheitert oder nicht rechtzeitig fertig wird. 403 wird zu
-        ``PaperlessPermissionError``, 400 zu ``PaperlessFieldError``.
+    async def document_ids_with_correspondent(
+        self, correspondent_id: int, doc_ids: list[int]
+    ) -> list[int]:
+        """Teilmenge von ``doc_ids``, die heute noch dem Korrespondenten zugeordnet ist."""
+        return await self.document_ids_with(CORRESPONDENT, correspondent_id, doc_ids)
+
+    async def _bulk_edit(self, doc_ids: list[int], method: str, parameters: dict) -> None:
+        """Sammeländerung in Blöcken zu 500.
+
+        Paperless führt bulk_edit asynchron aus und antwortet mit einer task_id; die Methode
+        wartet je Block auf den Auftrag (task_timeout) und wirft PaperlessError, wenn er
+        scheitert oder nicht rechtzeitig fertig wird. 403 wird zu PaperlessPermissionError,
+        400 zu PaperlessFieldError.
         """
         for start in range(0, len(doc_ids), BULK_EDIT_CHUNK):
             chunk = doc_ids[start : start + BULK_EDIT_CHUNK]
             resp = await self._client.post(
                 "/api/documents/bulk_edit/",
-                json={
-                    "documents": chunk,
-                    "method": "set_correspondent",
-                    "parameters": {"correspondent": correspondent_id},
-                },
+                json={"documents": chunk, "method": method, "parameters": parameters},
             )
             _raise_for_merge(resp)
             data = resp.json() if resp.content else None
             task_id = data.get("task_id") if isinstance(data, dict) else None
             if task_id:
                 await self._wait_for_task(str(task_id))
+
+    async def set_correspondent(self, doc_ids: list[int], correspondent_id: int) -> None:
+        """Hängt Dokumente per Sammeländerung auf den Korrespondenten um (Blöcke zu 500)."""
+        await self._bulk_edit(
+            doc_ids, "set_correspondent", {"correspondent": correspondent_id}
+        )
+
+    async def set_document_type(self, doc_ids: list[int], document_type_id: int) -> None:
+        """Setzt per Sammeländerung den Dokumenttyp (Blöcke zu 500, wartet auf den Auftrag)."""
+        await self._bulk_edit(doc_ids, "set_document_type", {"document_type": document_type_id})
+
+    async def modify_tags(
+        self, doc_ids: list[int], add_tags: list[int], remove_tags: list[int]
+    ) -> None:
+        """Hängt Tags an und/oder ab (Blöcke zu 500, wartet auf den Auftrag).
+
+        Paperless verlangt beide Listen (auch leer). Beim Hinzufügen hängt es die Ober-Tags mit
+        an, beim Entfernen nimmt es die Unter-Tags mit ab.
+        """
+        await self._bulk_edit(
+            doc_ids, "modify_tags", {"add_tags": add_tags, "remove_tags": remove_tags}
+        )
+
+    async def reassign_documents(
+        self, kind: MasterKind | str, doc_ids: list[int], target_id: int, source_id: int
+    ) -> None:
+        """Hängt Dokumente vom Eintrag source_id auf target_id um (je Art die passende
+        Sammeländerung). Bei Korrespondenten und Dokumenttypen ist source_id ohne Wirkung."""
+        k = get_kind(kind)
+        await self._bulk_edit(doc_ids, k.bulk_method, k.bulk_parameters(target_id, source_id))
 
     async def _wait_for_task(self, task_id: str) -> None:
         deadline = time.monotonic() + self.task_timeout
@@ -558,26 +605,37 @@ class PaperlessClient:
                 )
             await asyncio.sleep(self.task_poll_interval)
 
-    async def create_correspondent_full(self, snapshot: dict) -> int:
-        """Legt einen Korrespondenten mit den gespeicherten Einstellungen an (neue ID)."""
+    async def create_full(self, kind: MasterKind | str, snapshot: dict) -> int:
+        """Legt einen Eintrag der Art mit den gespeicherten Einstellungen an (neue ID)."""
+        k = get_kind(kind)
         payload: dict[str, object] = {
             "name": snapshot["name"],
             "match": snapshot.get("match") or "",
             "matching_algorithm": snapshot.get("matching_algorithm", 0),
             "is_insensitive": snapshot.get("is_insensitive", True),
+            **k.create_extra(snapshot),
         }
         if snapshot.get("owner") is not None:
             payload["owner"] = snapshot["owner"]
         if snapshot.get("permissions"):
             payload["set_permissions"] = snapshot["permissions"]
-        resp = await self._client.post("/api/correspondents/", json=payload)
+        resp = await self._client.post(f"/api/{k.path}/", json=payload)
         _raise_for_merge(resp)
         return int(resp.json()["id"])
 
+    async def delete_entry(self, kind: MasterKind | str, entry_id: int) -> None:
+        """Löscht den Eintrag der Art; seine Dokumente verlieren dabei die Zuordnung."""
+        k = get_kind(kind)
+        resp = await self._client.delete(f"/api/{k.path}/{entry_id}/")
+        _raise_for_merge(resp)
+
+    async def create_correspondent_full(self, snapshot: dict) -> int:
+        """Legt einen Korrespondenten mit den gespeicherten Einstellungen an (neue ID)."""
+        return await self.create_full(CORRESPONDENT, snapshot)
+
     async def delete_correspondent(self, correspondent_id: int) -> None:
         """Löscht den Korrespondenten; seine Dokumente verlieren dabei die Zuordnung."""
-        resp = await self._client.delete(f"/api/correspondents/{correspondent_id}/")
-        _raise_for_merge(resp)
+        await self.delete_entry(CORRESPONDENT, correspondent_id)
 
     # ---- Custom Fields ---------------------------------------------------
 

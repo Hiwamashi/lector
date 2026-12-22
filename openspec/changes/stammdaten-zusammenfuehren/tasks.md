@@ -12,20 +12,20 @@ Prüfbefehle: `uv run pytest -q -p no:cacheprovider` (gezielt, ganze Suite am En
   - Dokumentfilter `document_type__id` und `tags__id__all`.
 
   Prüfen: Befund in `design.md` unter D2 vermerkt, D2 bei Abweichung angepasst.
-- [ ] 1.2 `PaperlessClient` um Lesen mit Einstellungen, Dokument-IDs je Eintrag, Sammeländerung,
+- [x] 1.2 `PaperlessClient` um Lesen mit Einstellungen, Dokument-IDs je Eintrag, Sammeländerung,
   Anlegen und Löschen für Dokumenttypen und Tags erweitern, über eine gemeinsame Beschreibung je Art.
   Prüfen: Tests im erweiterten `FakePaperless` für beide Arten, darunter `modify_tags` mit
   Ober-Tags und das Warten auf den Auftrag.
 
 ## 2. Dienst verallgemeinern (D1, D3–D5, D7)
 
-- [ ] 2.1 Spalte `kind` in `correspondent_merges` und `correspondent_not_duplicates`, Tabelle
+- [x] 2.1 Spalte `kind` in `correspondent_merges` und `correspondent_not_duplicates`, Tabelle
   `masterdata_candidate_runs` mit Übernahme des bisherigen Laufs; Repository-Methoden mit Art.
   Prüfen: Tests für Migration einer bestehenden Datenbank und Trennung der Arten.
-- [ ] 2.2 Dienst auf `MasterKind` umstellen. Module umbenennen, Weiterleitungen unter den alten
+- [x] 2.2 Dienst auf `MasterKind` umstellen. Module umbenennen, Weiterleitungen unter den alten
   Namen. Prüfen: Alle bisherigen Tests in `tests/test_korrespondenten_*.py` laufen unverändert grün.
   Neue Tests decken Dokumenttypen mit Zusammenführen und Rückgängig ab.
-- [ ] 2.3 Geschützte Einträge nach D5 in Vorschau und Ausführen. Prüfen: Tests für geschütztes Tag
+- [x] 2.3 Geschützte Einträge nach D5 in Vorschau und Ausführen. Prüfen: Tests für geschütztes Tag
   als Quelle (abgelehnt), als Ziel (erlaubt), geschützten Dokumenttyp und abweichend konfigurierte
   Namen.
 - [ ] 2.4 Tag-Regeln nach D3: Unter-Tags, Posteingang, Ober-Tags in der Vorschau, `had_target` im
@@ -37,7 +37,7 @@ Prüfbefehle: `uv run pytest -q -p no:cacheprovider` (gezielt, ganze Suite am En
 
 ## 3. Kandidaten und KI je Art (D6)
 
-- [ ] 3.1 Namensvergleich mit Art: Rechtsformen nur bei Korrespondenten. KI-Prompt je Art mit der
+- [x] 3.1 Namensvergleich mit Art: Rechtsformen nur bei Korrespondenten. KI-Prompt je Art mit der
   Abgrenzung für Tags und `keep_id` auf den sauberen Namen. Prüfen: Tests für „rewe“ ↔ „rewe\n\nWait“
   als Namensgruppe. Ein Prompt-Test je Art. Die Korrespondenten-Tests bleiben unverändert.
 
