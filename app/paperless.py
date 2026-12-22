@@ -8,9 +8,11 @@ lesen sowie Custom Fields, Tags und Notizen zurückschreiben. Authentifizierung 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 from dataclasses import field as dc_field
 from urllib.parse import unquote
@@ -162,6 +164,35 @@ def _raise_for_write(resp: httpx.Response) -> None:
     resp.raise_for_status()
 
 
+class PaperlessPermissionError(PaperlessError):
+    """Paperless lehnt eine Aktion mit 403 ab: Lectors Token hat dafür keine Berechtigung."""
+
+
+def _raise_for_merge(resp: httpx.Response) -> None:
+    """Wie ``_raise_for_write``, zusätzlich wird 403 zur eigenen Fehlerart (Change
+    korrespondenten-zusammenfuehren)."""
+    if resp.status_code == 403:
+        raise PaperlessPermissionError("Paperless verweigert die Aktion: Berechtigung fehlt (403)")
+    _raise_for_write(resp)
+
+
+# Höchstzahl Dokumente je Sammeländerung und je ``id__in``-Filter.
+BULK_EDIT_CHUNK = 500
+ID_FILTER_CHUNK = 200
+
+
+def correspondent_snapshot(item: dict) -> dict:
+    """Die Einstellungen eines Korrespondenten (Antwort mit ``full_perms``) zum Wiederanlegen."""
+    return {
+        "name": str(item.get("name") or ""),
+        "match": str(item.get("match") or ""),
+        "matching_algorithm": int(item.get("matching_algorithm") or 0),
+        "is_insensitive": bool(item.get("is_insensitive", True)),
+        "owner": item.get("owner"),
+        "permissions": item.get("permissions"),
+    }
+
+
 class TooManyHitsError(PaperlessError):
     """Eine Filtersuche lieferte mehr als ``FIND_MAX_HITS`` Treffer.
 
@@ -192,6 +223,9 @@ class PaperlessClient:
         self._base = base_url.rstrip("/")
         # follow_redirects: Paperless liefert paginierte ``next``-URLs teils mit http-Schema,
         # was hinter einem HTTPS-Proxy einen 308-Redirect auslöst — der muss verfolgt werden.
+        # Wartezeit auf asynchrone Paperless-Aufträge (Sammeländerung), siehe ``set_correspondent``.
+        self.task_timeout = 60.0
+        self.task_poll_interval = 1.0
         self._client = httpx.AsyncClient(
             base_url=self._base,
             headers={"Authorization": f"Token {token}", "Accept": "application/json"},
@@ -434,6 +468,116 @@ class PaperlessClient:
         """Löscht das Dokument (Paperless legt es in den Papierkorb)."""
         resp = await self._client.delete(f"/api/documents/{doc_id}/")
         resp.raise_for_status()
+
+    # ---- Korrespondenten zusammenführen (Change korrespondenten-zusammenfuehren) ----
+
+    async def is_superuser(self) -> bool:
+        """Ob der Paperless-Nutzer des Tokens Superuser ist (`GET /api/ui_settings/`, Feld
+        `user.is_superuser`; Paperless-ngx 3.6.2)."""
+        resp = await self._client.get("/api/ui_settings/")
+        resp.raise_for_status()
+        data = resp.json()
+        user = data.get("user") if isinstance(data, dict) else None
+        return isinstance(user, dict) and user.get("is_superuser") is True
+
+    async def list_correspondents_full(self) -> list[dict]:
+        """Alle Korrespondenten mit Dokumentzahl, Zuordnungseinstellungen und Berechtigungen."""
+        return await self._paged("/api/correspondents/", {"full_perms": "true", "page_size": 500})
+
+    async def document_ids_for_correspondent(self, correspondent_id: int) -> list[int]:
+        """IDs aller Dokumente, die dem Korrespondenten zugeordnet sind."""
+        items = await self._paged(
+            "/api/documents/",
+            {"correspondent__id": correspondent_id, "fields": "id", "page_size": 500},
+        )
+        return [int(i["id"]) for i in items if i.get("id") is not None]
+
+    async def document_ids_with_correspondent(
+        self, correspondent_id: int, doc_ids: list[int]
+    ) -> list[int]:
+        """Teilmenge von ``doc_ids``, die heute noch dem Korrespondenten zugeordnet ist."""
+        found: list[int] = []
+        for start in range(0, len(doc_ids), ID_FILTER_CHUNK):
+            chunk = doc_ids[start : start + ID_FILTER_CHUNK]
+            items = await self._paged(
+                "/api/documents/",
+                {
+                    "correspondent__id": correspondent_id,
+                    "id__in": ",".join(str(i) for i in chunk),
+                    "fields": "id",
+                    "page_size": 500,
+                },
+            )
+            found.extend(int(i["id"]) for i in items if i.get("id") is not None)
+        return found
+
+    async def set_correspondent(self, doc_ids: list[int], correspondent_id: int) -> None:
+        """Hängt Dokumente per Sammeländerung auf den Korrespondenten um (Blöcke zu 500).
+
+        Paperless führt ``bulk_edit`` asynchron aus und antwortet mit einer ``task_id``; die
+        Methode wartet je Block auf den Auftrag (``task_timeout``) und wirft ``PaperlessError``,
+        wenn er scheitert oder nicht rechtzeitig fertig wird. 403 wird zu
+        ``PaperlessPermissionError``, 400 zu ``PaperlessFieldError``.
+        """
+        for start in range(0, len(doc_ids), BULK_EDIT_CHUNK):
+            chunk = doc_ids[start : start + BULK_EDIT_CHUNK]
+            resp = await self._client.post(
+                "/api/documents/bulk_edit/",
+                json={
+                    "documents": chunk,
+                    "method": "set_correspondent",
+                    "parameters": {"correspondent": correspondent_id},
+                },
+            )
+            _raise_for_merge(resp)
+            data = resp.json() if resp.content else None
+            task_id = data.get("task_id") if isinstance(data, dict) else None
+            if task_id:
+                await self._wait_for_task(str(task_id))
+
+    async def _wait_for_task(self, task_id: str) -> None:
+        deadline = time.monotonic() + self.task_timeout
+        while True:
+            resp = await self._client.get("/api/tasks/", params={"task_id": task_id})
+            resp.raise_for_status()
+            data = resp.json()
+            items = data.get("results", []) if isinstance(data, dict) else data
+            for task in items:
+                status = str(task.get("status") or "").upper()
+                if status == "SUCCESS":
+                    return
+                if status in ("FAILURE", "REVOKED"):
+                    raise PaperlessError(
+                        "Sammeländerung in Paperless fehlgeschlagen: "
+                        f"{task.get('result') or status}"
+                    )
+            if time.monotonic() >= deadline:
+                raise PaperlessError(
+                    "Sammeländerung in Paperless nicht innerhalb von "
+                    f"{self.task_timeout:g} s fertig"
+                )
+            await asyncio.sleep(self.task_poll_interval)
+
+    async def create_correspondent_full(self, snapshot: dict) -> int:
+        """Legt einen Korrespondenten mit den gespeicherten Einstellungen an (neue ID)."""
+        payload: dict[str, object] = {
+            "name": snapshot["name"],
+            "match": snapshot.get("match") or "",
+            "matching_algorithm": snapshot.get("matching_algorithm", 0),
+            "is_insensitive": snapshot.get("is_insensitive", True),
+        }
+        if snapshot.get("owner") is not None:
+            payload["owner"] = snapshot["owner"]
+        if snapshot.get("permissions"):
+            payload["set_permissions"] = snapshot["permissions"]
+        resp = await self._client.post("/api/correspondents/", json=payload)
+        _raise_for_merge(resp)
+        return int(resp.json()["id"])
+
+    async def delete_correspondent(self, correspondent_id: int) -> None:
+        """Löscht den Korrespondenten; seine Dokumente verlieren dabei die Zuordnung."""
+        resp = await self._client.delete(f"/api/correspondents/{correspondent_id}/")
+        _raise_for_merge(resp)
 
     # ---- Custom Fields ---------------------------------------------------
 

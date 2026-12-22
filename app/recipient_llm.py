@@ -11,31 +11,41 @@ Kernprinzip: Die Modell-Antwort wird per Tool-Use **streng** auf eine der erlaub
 
 from __future__ import annotations
 
-import asyncio
+import asyncio  # noqa: F401  (Tests patchen rl.asyncio.sleep; Wartezeit liegt in anthropic_http)
 import logging
 import math
 
 import httpx
 
+from .anthropic_http import (
+    ANTHROPIC_URL as _ANTHROPIC_URL,
+)
+from .anthropic_http import (
+    ANTHROPIC_VERSION as _ANTHROPIC_VERSION,
+)
+from .anthropic_http import (
+    BACKOFF_BASE,
+    MAX_ATTEMPTS,
+    MAX_RETRY_AFTER,
+    RETRY_STATUS,
+    AnthropicHttpError,
+    make_client,
+    post_with_retry,
+)
 from .models import RecipientSuggestion
 
 log = logging.getLogger("lector.recipient_llm")
 
-ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
-ANTHROPIC_VERSION = "2023-06-01"
+ANTHROPIC_URL = _ANTHROPIC_URL
+ANTHROPIC_VERSION = _ANTHROPIC_VERSION
 _UNKNOWN = "unbekannt"
 # OCR-Text kann sehr lang sein; für die Zuordnung genügt der Anfang (Adressblock/Anrede).
 _MAX_CONTENT_CHARS = 6000
-
-# Anthropic drosselt bei Stoßlast (429) und meldet Überlast als 529. Ein Batch über
-# hunderte Dokumente läuft ohne Wiederholung sonst reihenweise ins Leere.
-_MAX_ATTEMPTS = 3
-_BACKOFF_BASE = 1.0
-_RETRY_STATUS = frozenset({429, 529})
-# Deckel für ein vom Server vorgegebenes retry-after (z.B. "retry-after: 600"): Ohne
-# Obergrenze hängt der Batch-Lauf minutenlang in einem einzigen Dokument fest, und
-# "Abbrechen" bleibt so lange wirkungslos, obwohl die Oberfläche "läuft" anzeigt.
-_MAX_RETRY_AFTER = 60.0
+# Wiederholungs-Konstanten liegen in anthropic_http; hier weiter erreichbar (Tests, Altcode).
+_MAX_ATTEMPTS = MAX_ATTEMPTS
+_BACKOFF_BASE = BACKOFF_BASE
+_RETRY_STATUS = RETRY_STATUS
+_MAX_RETRY_AFTER = MAX_RETRY_AFTER
 
 _SYSTEM = (
     "Du ordnest eingescannte Haushaltsdokumente dem richtigen Empfänger innerhalb einer "
@@ -81,16 +91,7 @@ class RecipientSuggester:
         self._system = _SYSTEM + (
             _context_paragraph(self._context_label) if self._context_label else ""
         )
-        self._client = httpx.AsyncClient(
-            base_url="https://api.anthropic.com",
-            headers={
-                "x-api-key": api_key,
-                "anthropic-version": ANTHROPIC_VERSION,
-                "content-type": "application/json",
-            },
-            timeout=timeout,
-            transport=transport,
-        )
+        self._client = make_client(api_key, timeout, transport)
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -165,45 +166,11 @@ class RecipientSuggester:
         resp = await self._post_with_retry(payload)
         return self._parse(resp.json(), options)
 
-    @staticmethod
-    def _retry_delay(attempt: int, resp: httpx.Response | None) -> float:
-        """Wartezeit vor dem nächsten Versuch; ein retry-after des Servers hat Vorrang."""
-        if resp is not None:
-            header = resp.headers.get("retry-after")
-            if header:
-                try:
-                    return max(0.0, min(float(header), _MAX_RETRY_AFTER))
-                except ValueError:
-                    pass
-        return _BACKOFF_BASE * (2**attempt)
-
     async def _post_with_retry(self, payload: dict) -> httpx.Response:
-        """Sendet die Anfrage und wiederholt sie bei Drosselung, Überlast oder Timeout."""
-        detail = "unbekannt"
-        for attempt in range(_MAX_ATTEMPTS):
-            resp: httpx.Response | None = None
-            try:
-                resp = await self._client.post("/v1/messages", json=payload)
-            except httpx.TimeoutException as exc:
-                detail = f"Zeitüberschreitung ({exc})"
-            else:
-                if resp.status_code < 400:
-                    return resp
-                retryable = resp.status_code in _RETRY_STATUS or resp.status_code >= 500
-                if not retryable:
-                    raise RecipientSuggesterError(
-                        f"Anthropic-API antwortete mit {resp.status_code}"
-                    )
-                detail = f"Status {resp.status_code}"
-            if attempt < _MAX_ATTEMPTS - 1:
-                delay = self._retry_delay(attempt, resp)
-                log.warning(
-                    "Anthropic-Aufruf fehlgeschlagen (%s), neuer Versuch in %.1f s", detail, delay
-                )
-                await asyncio.sleep(delay)
-        raise RecipientSuggesterError(
-            f"Anthropic-API nach {_MAX_ATTEMPTS} Versuchen nicht erreichbar ({detail})"
-        )
+        try:
+            return await post_with_retry(self._client, payload)
+        except AnthropicHttpError as exc:
+            raise RecipientSuggesterError(str(exc)) from exc
 
     @staticmethod
     def _build_prompt(

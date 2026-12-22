@@ -779,6 +779,37 @@
     feld.setAttribute("value", "1");
   });
 
+  // Lange Anfragen (Kandidatensuche, Zusammenfuehren): form[data-busy] zeigt "Suche laeuft ..."
+  // im Element [data-busy-label] und sperrt die Schaltflaechen gegen Doppelklick; ein Knopf mit
+  // data-busy-text zeigt stattdessen diesen Text. Ohne JavaScript geht das Formular normal ab.
+  function sperreFormular(form) {
+    var text = form.getAttribute("data-busy");
+    var label = form.querySelector("[data-busy-label]");
+    if (label && text) label.textContent = text;
+    var knoepfe = form.querySelectorAll("button[type=submit], button:not([type])");
+    for (var i = 0; i < knoepfe.length; i++) {
+      var busyText = knoepfe[i].getAttribute("data-busy-text");
+      if (busyText) knoepfe[i].textContent = busyText;
+    }
+    // Erst nach dem Absenden sperren, damit die Anfrage sicher mit allen Feldern rausgeht.
+    setTimeout(function () {
+      for (var j = 0; j < knoepfe.length; j++) knoepfe[j].disabled = true;
+    }, 0);
+  }
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target;
+    if (!form || !form.hasAttribute || ev.defaultPrevented) return;
+    if (form.hasAttribute("data-busy") || form.querySelector("[data-busy-text]")) {
+      sperreFormular(form);
+    }
+  });
+  // Zurueck-Navigation aus dem Cache: gesperrte Schaltflaechen wieder freigeben.
+  window.addEventListener("pageshow", function (ev) {
+    if (!ev.persisted) return;
+    var gesperrt = document.querySelectorAll("form[data-busy] button:disabled");
+    for (var i = 0; i < gesperrt.length; i++) gesperrt[i].disabled = false;
+  });
+
   // Tag-Filter im Bearbeiten-Formular: blendet nicht passende Tags aus; gesetzte Haken
   // bleiben sichtbar, damit nichts Gewaehltes verschwindet. Ohne JS ist die Liste vollstaendig.
   document.addEventListener("input", function (ev) {

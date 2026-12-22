@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Zusammenführen bestätigen — Lector{% endblock %}
+{% block content %}
+<div class="merge-page">
+<div class="page-head">
+  <h1>Zusammenführen bestätigen</h1>
+  <a class="link" href="{{ merge_base }}">← Zurück zur Auswahl</a>
+</div>
+
+<p>Der Name <strong>„{{ preview.target.name }}“</strong> bleibt
+  ({{ preview.target.document_count }} {{ "Dokument" if preview.target.document_count == 1 else "Dokumente" }}).
+  Diese Einträge fallen weg:</p>
+<ul class="merge-confirm-list" id="merge-sources">
+  {% for s in preview.sources %}
+  <li>„{{ s.name }}“ — {{ s.document_count }} {{ "Dokument" if s.document_count == 1 else "Dokumente" }}
+    {% if s.has_rule %}<br /><span class="muted">{{ s.rule_text }}</span>{% endif %}</li>
+  {% endfor %}
+</ul>
+
+<p>Lector hängt <strong>{{ preview.documents_to_move }}</strong>
+  {{ "Dokument" if preview.documents_to_move == 1 else "Dokumente" }} auf „{{ preview.target.name }}“ um.
+  Danach hat dieser Eintrag {{ preview.target_total_after }}
+  {{ "Dokument" if preview.target_total_after == 1 else "Dokumente" }}.</p>
+
+<div class="notice notice--blocked">
+  <p class="notice-text">Die wegfallenden Einträge werden in Paperless <strong>gelöscht</strong>.</p>
+  {% if preview.sources|selectattr("has_rule")|list %}
+  <p class="notice-text">Ihre automatische Zuordnung entfällt mit dem Eintrag
+    ({% for s in preview.sources if s.has_rule %}„{{ s.name }}“{% if not loop.last %}, {% endif %}{% endfor %}).</p>
+  {% endif %}
+  <p class="notice-text">Regeln, Workflows, Mail-Regeln und gespeicherte Ansichten in Paperless, die diese
+    Einträge nennen, verlieren den Bezug; Lector prüft sie nicht. Das Zusammenführen lässt sich im
+    Protokoll rückgängig machen, die Einträge bekommen dabei neue IDs.</p>
+</div>
+
+{% if not preview.superuser %}
+<div class="notice notice--blocked" id="merge-superuser-warning">
+  <p class="notice-text"><strong>Zusammenführen ist gesperrt.</strong> {{ superuser_message }}</p>
+</div>
+<div class="merge-actions">
+  <a class="merge-button merge-button--quiet" href="{{ merge_base }}">Zurück</a>
+</div>
+{% else %}
+<form method="post" action="{{ merge_base }}/zusammenfuehren">
+  <input type="hidden" name="target" value="{{ preview.target.id }}" />
+  {% for s in preview.sources %}<input type="hidden" name="source" value="{{ s.id }}" />{% endfor %}
+  <input type="hidden" name="bestaetigt" value="1" />
+  <div class="merge-actions">
+    <button type="submit" data-busy-text="Wird zusammengeführt …">Jetzt zusammenführen</button>
+    <a class="merge-button merge-button--quiet" href="{{ merge_base }}">Abbrechen</a>
+  </div>
+</form>
+{% endif %}
+</div>
+{% endblock %}

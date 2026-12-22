@@ -18,7 +18,7 @@ bewusste Abweichungen vom PRD sind in `PROGRESS.md` begründet (u. a. UI-Stack, 
 Drehung der Seiten).
 
 **Prämisse (2026-12-20):** Im Alltag nutzt man nur noch Lector; Paperless ist das Backend. Der Bereich Archiv
-(lesende Suche über alle Paperless-Dokumente, Change `dokument-archiv`) ist im Einsatz. Das Bearbeiten von Metadaten ist mit `metadaten-pflege` im Einsatz; die Grenze steht in `PRODUCT.md`. Die JSON-Schnittstelle für die App deckt seit `app-schnittstelle-alltag` Archiv, Pflege, Rechnungen, SevDesk-Export, Belegabgleich und Empfänger ab; die iOS-App nutzt sie seit `ios-alltag` mit eigenen Reitern (Archiv, Rechnungen, Empfänger).
+(lesende Suche über alle Paperless-Dokumente, Change `dokument-archiv`) ist im Einsatz. Das Bearbeiten von Metadaten ist mit `metadaten-pflege` im Einsatz; die Grenze steht in `PRODUCT.md`. Korrespondenten lassen sich seit `korrespondenten-zusammenfuehren` in Lector zusammenführen (umgesetzt, Rollout ausstehend); Tags und Dokumenttypen bleiben in Paperless. Die JSON-Schnittstelle für die App deckt seit `app-schnittstelle-alltag` Archiv, Pflege, Rechnungen, SevDesk-Export, Belegabgleich und Empfänger ab; die iOS-App nutzt sie seit `ios-alltag` mit eigenen Reitern (Archiv, Rechnungen, Empfänger).
 
 ## Was ist Lector?
 
@@ -91,7 +91,7 @@ Vollständige Liste inkl. der Paperless-/SevDesk-Variablen: `.env.example` und
 - **Anmeldung optional:** Standard `AUTH_MODE=none` (anmeldefrei, LAN-Betrieb). Produktiv läuft `AUTH_MODE=oidc` (Anmeldung über die KIT-Plattform, Authentik unter `login.krinke-it.cloud`, öffentlicher Betrieb hinter HTTPS-Proxy). Die frühere Anmeldung über Paperless (`AUTH_MODE=paperless`) ist entfernt; Paperless wird nur noch über das Dienst-Token `PAPERLESS_TOKEN` angesprochen. Siehe `feature-documentation/web-zugang.md` und `feature-documentation/plattform-anmeldung.md`.
 - **Explizit ausgeschlossen:** automatische Klassifizierung im Sinn von Dokumenttyp, Tags und Korrespondent (Regeln und Zuordnung bleiben Aufgabe von Paperless; das Bearbeiten von Hand in Lector ist mit `metadaten-pflege` umgesetzt, ohne automatische Zuordnung) und eigenes Scannen.
 - **Inhaltliche Auswertung nur für Lector-eigene Abläufe:** Zahldaten für den GiroCode, Empfänger-Vorschlag, Kontext-Einstufung „IT-Consulting“ und SevDesk-Abgleich (Paperless-Integration, standardmäßig aus).
-- **Externe Dienste:** Google Document AI (OCR, Kern); optional und nur wenn konfiguriert die SevDesk-API, die Anthropic-API (KI-Empfänger-Vorschlag) und die KIT-Plattform (Authentik, OIDC-Anmeldung bei `AUTH_MODE=oidc`). Weitere Cloud-Anbindungen nicht ohne ausdrückliche Entscheidung.
+- **Externe Dienste:** Google Document AI (OCR, Kern); optional und nur wenn konfiguriert die SevDesk-API, die Anthropic-API (KI-Empfänger-Vorschlag, Bewertung von Korrespondenten-Dubletten) und die KIT-Plattform (Authentik, OIDC-Anmeldung bei `AUTH_MODE=oidc`). Weitere Cloud-Anbindungen nicht ohne ausdrückliche Entscheidung.
 - **Datei-Upload über Web-UI:** vorhanden, ohne Größenbegrenzung. Der Upload unterliegt dem Zugangsschutz der Oberfläche (bei `AUTH_MODE=oidc` ist Anmeldung erforderlich). Der Upload endet im Eingangsordner; von dort läuft der bestehende Watch-Folder-Weg.
 - **E-Rechnungs-Bypass ist deterministisch** — niemals per KI/OCR raten.
 

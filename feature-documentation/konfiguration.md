@@ -67,6 +67,8 @@ stammen aus `app/config.py` (`Settings`). Die Erläuterungen stehen in
 | `SEVDESK_VOUCHER_SYNC_MINUTES` | `60` | Abstand zwischen zwei Abrufen der SevDesk-Belege in Minuten |
 | `SEVDESK_ACCOUNT_DATEV_ID` | leer | Buchungskonto (`accountDatev`-ID, nur Ziffern) für die Belegposition mit Betrag. Ohne Wert bleibt der Beleg ohne Summe |
 | `CF_RECIPIENT` | `Empfänger` | Name des select-Feldes in Paperless (siehe [empfaenger-zuordnung.md](paperless-integration/empfaenger-zuordnung.md)) |
+| `FEATURE_CORRESPONDENT_LLM` | ohne Angabe | KI-Bewertung beim Zusammenführen von Korrespondenten. Ohne Angabe an, sobald `ANTHROPIC_API_KEY` gesetzt ist; `false` schaltet ab; `true` ohne Schlüssel ist ein Startfehler. Gesendet werden nur Namen und Dokumentzahlen. Im Code: `Settings.correspondent_llm_enabled` |
+| `CORRESPONDENT_LLM_MODEL` | wie `RECIPIENT_LLM_MODEL` (`claude-sonnet-4-6`) | Modell der KI-Bewertung der Korrespondenten-Kandidaten |
 
 Die Konto-ID lässt sich über `GET /ReceiptGuidance/forAllAccounts` der SevDesk-API nachschlagen
 (siehe [sevdesk-export.md](paperless-integration/sevdesk-export.md#befund-sevdesk-systemversion-20-2026-11-01)).
@@ -103,6 +105,7 @@ Tabelle, welche Angabe unter welcher Bedingung Pflicht ist.
 | `PAPERLESS_URL`, `PAPERLESS_TOKEN` nicht leer | wenn `FEATURE_PAPERLESS_SYNC` gesetzt |
 | `SEVDESK_API_TOKEN` nicht leer, `FEATURE_PAPERLESS_SYNC` aktiv | wenn `FEATURE_SEVDESK_EXPORT` gesetzt (exportierbare Rechnungen entstehen ausschließlich im Paperless-Sync) |
 | `ANTHROPIC_API_KEY`, `PAPERLESS_URL`, `PAPERLESS_TOKEN` nicht leer | wenn `FEATURE_RECIPIENT_LLM` gesetzt (die Empfänger-Verwaltung braucht die Paperless-Anbindung unabhängig von `FEATURE_PAPERLESS_SYNC`) |
+| `ANTHROPIC_API_KEY` nicht leer | wenn `FEATURE_CORRESPONDENT_LLM` ausdrücklich `true` ist (ohne Angabe ist die KI-Bewertung an, sobald der Schlüssel gesetzt ist; `false` schaltet sie ab) |
 | `SEVDESK_CONTEXT_MIN_CONFIDENCE` liegt über 0 und höchstens 1; `SEVDESK_MATCH_MIN_SCORE` liegt zwischen 0 und 1 | wenn `FEATURE_SEVDESK_EXPORT` gesetzt |
 | `SEVDESK_MATCH_WINDOW_DAYS` und `SEVDESK_VOUCHER_SYNC_MINUTES` sind größer als 0 | wenn `FEATURE_SEVDESK_EXPORT` gesetzt |
 | `SEVDESK_CONTEXT_LABEL` ist nicht leer (nach Entfernen von Leerzeichen) | wenn `FEATURE_SEVDESK_EXPORT` gesetzt |

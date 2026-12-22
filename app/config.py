@@ -15,6 +15,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 log = logging.getLogger(__name__)
 
+# Gemeinsamer Standard für die KI-Modelle (Empfänger-Vorschlag, Korrespondenten-Bewertung).
+_DEFAULT_LLM_MODEL = "claude-sonnet-4-6"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -154,7 +157,7 @@ class Settings(BaseSettings):
     # KI-gestützter Empfänger-Vorschlag (reaktiviert die paperless-gpt-Anthropic-Anbindung).
     feature_recipient_llm: bool = Field(default=False, alias="FEATURE_RECIPIENT_LLM")
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
-    recipient_llm_model: str = Field(default="claude-sonnet-4-6", alias="RECIPIENT_LLM_MODEL")
+    recipient_llm_model: str = Field(default=_DEFAULT_LLM_MODEL, alias="RECIPIENT_LLM_MODEL")
     # true = Vorschlag ab der Konfidenz-Schwelle direkt ins Paperless-Feld schreiben.
     recipient_llm_auto_apply: bool = Field(default=True, alias="RECIPIENT_LLM_AUTO_APPLY")
     # Mindest-Konfidenz (0..1) für das automatische Setzen; darunter nur vorschlagen.
@@ -163,6 +166,14 @@ class Settings(BaseSettings):
     )
     # Obergrenze, wie viele Dokumente ein einzelner Batch-Lauf maximal verarbeitet.
     recipient_batch_max: int = Field(default=1000, alias="RECIPIENT_BATCH_MAX")
+
+    # KI-Bewertung beim Zusammenführen von Korrespondenten. Ohne Angabe (None) an, sobald
+    # ANTHROPIC_API_KEY gesetzt ist; "false" schaltet ab; "true" ohne Schlüssel ist ein Startfehler.
+    # Ausgewertet wird sie über `correspondent_llm_enabled`.
+    feature_correspondent_llm: bool | None = Field(default=None, alias="FEATURE_CORRESPONDENT_LLM")
+    correspondent_llm_model: str = Field(
+        default=_DEFAULT_LLM_MODEL, alias="CORRESPONDENT_LLM_MODEL"
+    )
 
     # ---- Zugang zur Oberfläche ----
     # none = offen (LAN-Betrieb wie bisher), oidc = Anmeldung über die Plattform (OpenID
@@ -182,6 +193,14 @@ class Settings(BaseSettings):
     # true = Cookie nur über HTTPS senden (Betrieb hinter TLS-terminierendem Proxy).
     session_cookie_secure: bool = Field(default=False, alias="SESSION_COOKIE_SECURE")
 
+    @field_validator("feature_correspondent_llm", mode="before")
+    @classmethod
+    def _correspondent_llm_leer_ist_ohne_angabe(cls, value: object) -> object:
+        """Ein leeres `FEATURE_CORRESPONDENT_LLM=` gilt als „ohne Angabe“ (None)."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @field_validator("auth_mode", mode="before")
     @classmethod
     def _auth_mode_paperless_entfallen(cls, value: object) -> object:
@@ -195,6 +214,14 @@ class Settings(BaseSettings):
                 "LECTOR_PUBLIC_URL) oder AUTH_MODE=none."
             )
         return value
+
+    @property
+    def correspondent_llm_enabled(self) -> bool:
+        """KI-Bewertung der Korrespondenten-Kandidaten: ohne ausdrückliche Angabe an, sobald
+        ein Anthropic-Schlüssel gesetzt ist; `false` schaltet ab."""
+        if self.feature_correspondent_llm is None:
+            return bool(self.anthropic_api_key.strip())
+        return self.feature_correspondent_llm
 
     @property
     def oidc_redirect_uri(self) -> str:
@@ -514,6 +541,12 @@ def validate_settings(
             problems.append(
                 f"{_env_name('paperless_token')} ist leer (Pflicht bei {schalter}=true)"
             )
+
+    if settings.feature_correspondent_llm is True and not settings.anthropic_api_key:
+        problems.append(
+            f"{_env_name('anthropic_api_key')} ist leer "
+            f"(Pflicht bei {_env_name('feature_correspondent_llm')}=true)"
+        )
 
     # Bedingung hängt an auth_mode: Hatte AUTH_MODE selbst einen Typfehler, steht der
     # hier gelesene Wert nur als Standard ("none") da — dann keine Folgebeanstandung.

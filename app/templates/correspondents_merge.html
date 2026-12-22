@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Korrespondenten zusammenführen — Lector{% endblock %}
+{% block content %}
+<div class="merge-page">
+<div class="page-head">
+  <h1>Korrespondenten zusammenführen</h1>
+  <a class="link" href="/archiv">← Zurück zum Archiv</a>
+</div>
+
+{% if notice %}<p class="notice notice--success" role="status">{{ notice }}</p>{% endif %}
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
+<p class="muted">Lector findet Korrespondenten, die vermutlich denselben Absender meinen. Zusammengeführt
+  wird nur nach Ihrer Auswahl und Bestätigung; jede Zusammenführung steht im Protokoll und lässt sich
+  rückgängig machen.</p>
+
+<form class="merge-search" method="post" action="{{ merge_base }}/suchen" data-busy="Suche läuft …">
+  <button type="submit">Kandidaten suchen</button>
+  <span class="merge-busy" role="status" aria-live="polite" data-busy-label></span>
+  {% if run %}<span class="muted">Letzte Suche: {{ run.created_at|fmt_iso_dt }}</span>{% endif %}
+</form>
+
+{% if run %}
+  {% if run.ai_status == "fehler" %}
+  <p class="notice notice--blocked" role="alert">Die KI-Bewertung ist fehlgeschlagen
+    ({{ run.ai_error }}). Die Gruppen stammen nur aus dem Namensvergleich.</p>
+  {% elif ai_note %}
+  <p class="muted">{{ ai_note }}</p>
+  {% endif %}
+{% endif %}
+
+{% if load_error %}
+<p class="alert" role="alert">{{ load_error }}</p>
+{% elif not run %}
+<p class="notice notice--info">Noch keine Suche. Mit „Kandidaten suchen“ liest Lector alle Korrespondenten aus Paperless.</p>
+{% elif not groups %}
+<p class="notice notice--info">Keine Kandidaten gefunden.</p>
+{% else %}
+<h2>Kandidaten ({{ groups|length }})</h2>
+{% for g in groups %}
+<section class="merge-group" data-group="{{ g.key }}" data-verdict="{{ g.verdict or 'none' }}">
+  <form method="get" action="{{ merge_base }}/zusammenfuehren">
+    <div class="merge-group-head">
+      <span class="badge badge--verdict-{{ g.verdict or 'none' }}">{{ g.verdict_label }}</span>
+      {% if g.confidence is not none %}<span class="muted">Sicherheit {{ g.confidence }} %</span>{% endif %}
+      <span class="muted">{{ g.documents }} {{ "Dokument" if g.documents == 1 else "Dokumente" }} insgesamt</span>
+    </div>
+    {% if g.reason %}<p class="merge-group-reason">{{ g.reason }}</p>{% endif %}
+    <ul class="merge-entries">
+      {% for e in g.entries %}
+      <li>
+        <label class="merge-entry-name">
+          <input type="checkbox" name="source" value="{{ e.id }}" {% if e.checked %}checked{% endif %} />
+          <span>{{ e.name }} <span class="muted">({{ e.count }} {{ "Dokument" if e.count == 1 else "Dokumente" }})</span></span>
+        </label>
+        <label class="merge-keep">
+          <input type="radio" name="target" value="{{ e.id }}" {% if e.id == g.keep %}checked{% endif %} />
+          bleibt
+        </label>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="merge-actions">
+      <button type="submit">Zusammenführen …</button>
+      <button type="submit" class="button--quiet" form="ablehnen-{{ loop.index }}">Kein Duplikat</button>
+    </div>
+  </form>
+  <form id="ablehnen-{{ loop.index }}" method="post" action="{{ merge_base }}/ablehnen">
+    {% for i in g.ids %}<input type="hidden" name="gruppe" value="{{ i }}" />{% endfor %}
+  </form>
+</section>
+{% endfor %}
+{% endif %}
+
+<h2>Protokoll</h2>
+{% if merges %}
+<div class="table-scroll">
+<table class="history" id="merge-log">
+  <thead><tr><th>Zeitpunkt</th><th>Zusammenführung</th><th>Dokumente</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for m in merges %}
+  <tr data-merge-id="{{ m.merge.id }}">
+    <td>{{ m.merge.created_at|fmt_iso_dt }}{% if m.merge.user %}<br /><span class="muted">{{ m.merge.user }}</span>{% endif %}</td>
+    <td>
+      {% for s in m.merge.sources %}„{{ s.name }}“{% if not loop.last %}, {% endif %}{% endfor %}
+      → „{{ m.merge.target_name }}“
+      {% if m.merge.error %}<br /><span class="muted">{{ m.merge.error }}</span>{% endif %}
+      {% if m.merge.undo_result and m.merge.undo_result.notes %}
+      <br /><span class="muted">{{ m.merge.undo_result.notes|join(" ") }}</span>
+      {% endif %}
+    </td>
+    <td>{{ m.document_count }}</td>
+    <td>
+      <span class="badge badge--merge-{{ m.merge.status }}">
+        {{ {"fertig": "Fertig", "teilweise": "Teilweise", "laeuft": "Läuft", "rueckgaengig": "Rückgängig"}[m.merge.status] }}
+      </span>
+      {% if m.merge.undone_at %}<br /><span class="muted">{{ m.merge.undone_at|fmt_iso_dt }}</span>{% endif %}
+    </td>
+    <td>
+      {% if m.undo_possible %}
+      <form method="post" action="{{ merge_base }}/protokoll/{{ m.merge.id }}/rueckgaengig"
+            data-confirm="Diese Zusammenführung rückgängig machen? Die Einträge werden in Paperless neu angelegt.">
+        <button type="submit" class="button--quiet">Rückgängig</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">Noch keine Zusammenführung.</p>
+{% endif %}
+
+<h2>Abgelehnte Gruppen</h2>
+{% if rejections %}
+<ul class="merge-entries" id="merge-rejections">
+  {% for r in rejections %}
+  <li>
+    <span class="merge-entry-name">{{ r.names|join(" · ") }}
+      <span class="muted">({{ r.created_at|fmt_iso_dt }}{% if r.user %}, {{ r.user }}{% endif %})</span></span>
+    <form method="post" action="{{ merge_base }}/ablehnungen/{{ r.key }}/zuruecknehmen">
+      <button type="submit" class="button--quiet">Zurücknehmen</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted">Keine Gruppe als „kein Duplikat“ markiert.</p>
+{% endif %}
+</div>
+{% endblock %}

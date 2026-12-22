@@ -2,7 +2,10 @@
 {% block title %}Archiv — Lector{% endblock %}
 {% block container_class %}{% if panel_open %} has-panel{% endif %}{% endblock %}
 {% block content %}
-<h1>Archiv</h1>
+<div class="page-head">
+  <h1>Archiv</h1>
+  <a class="link" href="/archiv/korrespondenten">Korrespondenten zusammenführen</a>
+</div>
 
 <form class="filters archive-filters" method="get" action="/archiv">
   <input type="search" name="q" value="{{ filters.q }}" placeholder="Titel und Inhalt durchsuchen…"

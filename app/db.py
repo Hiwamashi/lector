@@ -183,6 +183,42 @@ CREATE TABLE IF NOT EXISTS web_sessions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_web_sessions_last_seen ON web_sessions(last_seen_at);
+
+-- ----------------------------------------------------------------------------
+-- Korrespondenten zusammenführen (Change korrespondenten-zusammenfuehren, D7).
+-- Genau eine Zeile (id = 1): Ergebnis der letzten Kandidatensuche.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS correspondent_candidate_runs (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    groups_json TEXT NOT NULL,
+    ai_status   TEXT,
+    ai_error    TEXT
+);
+
+-- Protokoll je Zusammenführung. status: laeuft | fertig | teilweise | rueckgaengig.
+-- sources_json: Einstellungen der wegfallenden Einträge; moved_json: {quell_id: [doc_ids]}.
+CREATE TABLE IF NOT EXISTS correspondent_merges (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at       TEXT    NOT NULL DEFAULT (datetime('now')),
+    user             TEXT,
+    target_id        INTEGER NOT NULL,
+    target_name      TEXT    NOT NULL,
+    sources_json     TEXT    NOT NULL,
+    moved_json       TEXT    NOT NULL DEFAULT '{}',
+    status           TEXT    NOT NULL,
+    error            TEXT,
+    undone_at        TEXT,
+    undo_result_json TEXT
+);
+
+-- Als „kein Duplikat“ abgelehnte Gruppen; key = aufsteigend sortierte IDs, kommagetrennt.
+CREATE TABLE IF NOT EXISTS correspondent_not_duplicates (
+    key        TEXT PRIMARY KEY,
+    names_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    user       TEXT
+);
 """
 
 

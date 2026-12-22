@@ -43,12 +43,12 @@ wechseln muss. Die Grenze:
 - **Bearbeitbar seit `metadaten-pflege`:** Titel, Datum, Korrespondent, Dokumenttyp, Tags, Archivnummer
   und Notizen. Neue Stammdaten entstehen beim Bearbeiten, ohne automatische Zuordnung. Dokumente wandern
   in den Papierkorb von Paperless.
-- **Bleibt in Paperless:** Umbenennen, Zusammenführen und Löschen von Stammdaten (das Zusammenführen folgt mit
-  `korrespondenten-zusammenfuehren`), Custom Fields außer Lectors eigenen, Regeln und Berechtigungen.
+- **Zusammenführen von Korrespondenten in Lector** (Change `korrespondenten-zusammenfuehren`): Kandidaten per Namensvergleich und optionaler KI-Bewertung, Rückfrage vor jedem Zusammenführen, Protokoll und Rückgängig. Die KI ändert nichts. Regeln, Workflows und gespeicherte Ansichten in Paperless prüft Lector dabei nicht.
+- **Bleibt in Paperless:** Umbenennen und Löschen von Stammdaten sowie das Zusammenführen von Tags und Dokumenttypen, Custom Fields außer Lectors eigenen, Regeln und Berechtigungen.
   Klassifizierung per Regel macht Lector nicht.
 
 Im Einsatz (Change `dokument-archiv`, archiviert): ein Archiv, das alle Paperless-Dokumente lesend durchsuchbar macht,
-nicht nur die von Lector verarbeiteten. Mit dem Change `metadaten-pflege` (umgesetzt, Rollout ausstehend) ändert sich die Grenze: Lector bearbeitet Titel, Datum, Korrespondent, Dokumenttyp, Tags, Archivnummer und Notizen, legt neue Stammdaten beim Bearbeiten an und verschiebt Dokumente in den Papierkorb von Paperless. Das Zusammenführen von Korrespondenten folgt mit `korrespondenten-zusammenfuehren`.
+nicht nur die von Lector verarbeiteten. Mit dem Change `metadaten-pflege` (umgesetzt, Rollout ausstehend) ändert sich die Grenze: Lector bearbeitet Titel, Datum, Korrespondent, Dokumenttyp, Tags, Archivnummer und Notizen, legt neue Stammdaten beim Bearbeiten an und verschiebt Dokumente in den Papierkorb von Paperless. Korrespondenten lassen sich seit `korrespondenten-zusammenfuehren` in Lector zusammenführen (mit KI-Bewertung, Rückfrage und Rückgängig); umgesetzt, Rollout ausstehend.
 
 Hinweis zur Sichtbarkeit: Die Dokumentansicht zeigt jedes Dokument, das Lectors Paperless-Token
 lesen darf. Bei `AUTH_MODE=paperless` sehen damit alle angemeldeten Nutzer alle diese Dokumente,
@@ -98,7 +98,7 @@ nicht nur die von Lector verarbeiteten. Eine Freigabe pro Dokument gibt es nicht
   Abgleich mit SevDesk-Belegen.
 - Externe Dienste: Google Document AI für die OCR (Kern). Nur wenn konfiguriert und
   eingeschaltet zusätzlich die SevDesk-API (Belegexport und -abgleich) und die Anthropic-API
-  (KI-Empfänger-Vorschlag). Ohne diese Zusätze verlässt nur der OCR-Aufruf das lokale Netz.
+  (KI-Empfänger-Vorschlag und Bewertung von Korrespondenten-Dubletten). Ohne diese Zusätze verlässt nur der OCR-Aufruf das lokale Netz.
 - E-Rechnungs-Erkennung ist deterministisch — nie per KI/OCR geraten.
 - Fachbegriffe: Sandwich-PDF, Watch-Folder / `scan-in`, `consume`, `processed`, `error`,
   E-Rechnung, Chunk, GiroCode, Empfänger.
