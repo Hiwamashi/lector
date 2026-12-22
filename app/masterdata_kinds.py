@@ -123,8 +123,6 @@ TAG = MasterKind(
     create_extra=_tag_create_extra,
     singular="Tag",
     plural="Tags",
-    # Rückgängig für Tags folgt mit Aufgabe 2.5; bis dahin lehnt der Dienst es ab.
-    undo_supported=False,
     tracks_target=True,
 )
 

@@ -10,7 +10,7 @@ unverändert bleibt):
 - merge hängt die Dokumente der wegfallenden Einträge um und löscht die Einträge erst, wenn
   ihnen nachweislich nichts mehr zugeordnet ist (Protokoll und Dokument-IDs vorher gespeichert);
 - undo liest die Art aus dem Protokoll, legt die Einträge neu an und hängt zurück, was noch
-  beim bleibenden Eintrag liegt (für Tags noch nicht umgesetzt, siehe MasterKind.undo_supported);
+  beim bleibenden Eintrag liegt (für Tags mit eigenen Regeln, Design D4);
 - search, Merkliste abgelehnter Gruppen und das gespeicherte Ergebnis der letzten Suche je Art.
 
 Geschützte Einträge (D5): Namen, die Lector selbst verwendet (Rechnungs-Dokumenttyp, SevDesk-Tag,
@@ -51,7 +51,7 @@ from .masterdata_candidates import (
     find_groups,
     sort_groups,
 )
-from .masterdata_kinds import CORRESPONDENT, MasterKind, get_kind
+from .masterdata_kinds import CORRESPONDENT, TAG, MasterKind, get_kind
 from .masterdata_llm import MasterdataRater
 from .paperless import (
     PaperlessClient,
@@ -140,8 +140,12 @@ class UndoResult:
     # Je wieder hergestellter Eintrag: {name, id, created, documents_back}.
     restored: list[dict] = field(default_factory=list)
     documents_back: int = 0
-    # Paperless-Dokument-IDs, die inzwischen anders zugeordnet sind und unverändert blieben.
+    # Paperless-Dokument-IDs, die inzwischen anders zugeordnet sind (oder nicht mehr existieren)
+    # und unverändert blieben.
     skipped: list[int] = field(default_factory=list)
+    # Tags: Dokumente, bei denen der bleibende Tag nicht abgenommen wurde, weil er inzwischen
+    # Unter-Tags hat (Paperless würde sie mit abnehmen).
+    not_removed: list[int] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -206,6 +210,26 @@ def protected_names(kind: MasterKind | str, settings: Settings | None) -> dict[s
     else:
         pairs = []
     return {name.strip().casefold(): why for name, why in pairs if name and name.strip()}
+
+
+def _tag_children(current: dict[int, dict], tag_id: int) -> set[int]:
+    """IDs der Unter-Tags eines Tags (aus parent der anderen Tags und aus children)."""
+    found = {i for i, t in current.items() if t.get("parent") == tag_id}
+    for child in current.get(tag_id, {}).get("children") or []:
+        cid = child.get("id") if isinstance(child, dict) else child
+        if isinstance(cid, int):
+            found.add(cid)
+    return found
+
+
+def _tag_ancestors(current: dict[int, dict], tag_id: int) -> list[int]:
+    """Ober-Tags eines Tags, nächster zuerst (die ganze Kette)."""
+    chain: list[int] = []
+    parent = current.get(tag_id, {}).get("parent")
+    while isinstance(parent, int) and parent in current and parent not in chain:
+        chain.append(parent)
+        parent = current[parent].get("parent")
+    return chain
 
 
 def _rater_factory(settings: Settings) -> Callable[[], MasterdataRater] | None:
@@ -299,10 +323,21 @@ class MasterdataMergeService:
 
     # ---- Vorschau -------------------------------------------------------
 
-    def _entry(self, item: dict, kind: MasterKind) -> PreviewEntry:
+    def _entry(
+        self, item: dict, kind: MasterKind, current: dict[int, dict] | None = None
+    ) -> PreviewEntry:
         text, has_rule = rule_text(item)
         name = str(item.get("name") or "")
         reason = self.protection_reason(kind, name)
+        details: dict = {}
+        if kind.key == "tag":
+            parent = item.get("parent")
+            parent_name = (current or {}).get(parent, {}).get("name") if parent else None
+            details = {
+                "color": item.get("color"),
+                "parent": parent_name,
+                "inbox": bool(item.get("is_inbox_tag", False)),
+            }
         return PreviewEntry(
             id=int(item["id"]),
             name=name,
@@ -311,6 +346,7 @@ class MasterdataMergeService:
             has_rule=has_rule,
             protected=reason is not None,
             protected_reason=reason,
+            details=details,
         )
 
     @staticmethod
@@ -354,9 +390,37 @@ class MasterdataMergeService:
     ) -> None:
         """Lehnt unzulässige Auswahlen vor jedem Schreiben ab (MergeError).
 
-        Erweiterungspunkt für die Regeln je Art (Tags: Unter-Tags, Posteingang).
+        Tags (D3): Eine Quelle mit Unter-Tags würde Paperless beim Löschen samt Unter-Tags
+        löschen; ein Posteingangs-Tag geht nur in ein anderes Posteingangs-Tag auf.
         """
         self._check_protected(kind, current, sources)
+        if kind.key == "tag":
+            self._check_tags(current, target_id, sources)
+
+    @staticmethod
+    def _check_tags(current: dict[int, dict], target_id: int, sources: list[int]) -> None:
+        target = current[target_id]
+        for i in sources:
+            name = str(current[i].get("name") or "")
+            children = _tag_children(current, i)
+            if children:
+                names = ", ".join(
+                    f"„{current[c].get('name', c) if c in current else c}“"
+                    for c in sorted(children)
+                )
+                raise MergeError(
+                    "konflikt",
+                    f"„{name}“ hat Unter-Tags ({names}) und kann nicht wegfallen: Paperless "
+                    "würde die Unter-Tags beim Löschen mitlöschen. Die Unter-Tags zuerst in "
+                    "Paperless umhängen oder zusammenführen.",
+                )
+            if current[i].get("is_inbox_tag") and not target.get("is_inbox_tag"):
+                raise MergeError(
+                    "konflikt",
+                    f"„{name}“ ist ein Posteingangs-Tag, „{target.get('name')}“ nicht: Neue "
+                    "Dokumente bekämen sonst kein Posteingangs-Tag mehr. Posteingangs-Tags "
+                    "gehen nur in ein anderes Posteingangs-Tag auf.",
+                )
 
     def _check_protected(
         self, kind: MasterKind, current: dict[int, dict], sources: list[int]
@@ -397,8 +461,17 @@ class MasterdataMergeService:
             superuser = await self._is_superuser(client)
         self._require(current, target_id, sources)
         self._validate(k, current, target_id, sources)
-        target = self._entry(current[target_id], k)
-        entries = [self._entry(current[i], k) for i in sources]
+        target = self._entry(current[target_id], k, current)
+        entries = [self._entry(current[i], k, current) for i in sources]
+        notes: list[str] = []
+        if k.key == "tag":
+            chain = _tag_ancestors(current, target_id)
+            if chain:
+                names = ", ".join(f"„{current[c].get('name')}“" for c in chain)
+                notes.append(
+                    f"„{target.name}“ hat die Ober-Tags {names}: Paperless hängt sie den "
+                    "umgehängten Dokumenten mit an."
+                )
         move = sum(e.document_count for e in entries)
         return MergePreview(
             target=target,
@@ -407,6 +480,7 @@ class MasterdataMergeService:
             target_total_after=target.document_count + move,
             superuser=superuser,
             kind=k.key,
+            notes=notes,
         )
 
     async def entries(self, kind: MasterKind | str = CORRESPONDENT) -> dict[int, CorrEntry]:
@@ -703,8 +777,16 @@ class MasterdataMergeService:
             if int(k) != record.target_id:
                 by_name.setdefault(str(i.get("name") or "").casefold(), []).append(int(k))
         result = UndoResult()
+        is_tag = kind.key == "tag"
+        # Tags (D4): Hat der bleibende Tag Unter-Tags (auch ein neu anzulegender), würde
+        # remove_tags sie mit abnehmen; dann bleibt er stehen.
+        target_has_children = is_tag and (
+            bool(_tag_children(current, record.target_id))
+            or any(s.get("settings", {}).get("parent") == record.target_id for s in record.sources)
+        )
         for info in record.sources:
             name = info["name"]
+            done_before = result.documents_back
             matches = by_name.get(name.casefold(), [])
             if len(matches) == 1:
                 new_id, created = matches[0], False
@@ -714,8 +796,18 @@ class MasterdataMergeService:
                         "und behielt seine Einstellungen."
                     )
             else:
+                snapshot = info["settings"]
+                if is_tag and snapshot.get("parent") is not None:
+                    if snapshot["parent"] in current:
+                        pass
+                    else:
+                        snapshot = {**snapshot, "parent": None}
+                        result.notes.append(
+                            f"Das Ober-Tag von „{name}“ gibt es nicht mehr; der Tag wurde ohne "
+                            "Ober-Tag angelegt."
+                        )
                 try:
-                    new_id = await client.create_full(kind, info["settings"])
+                    new_id = await client.create_full(kind, snapshot)
                 except PaperlessFieldError as exc:
                     raise MergeError(
                         "konflikt",
@@ -731,6 +823,19 @@ class MasterdataMergeService:
                     "Workflows und Ansichten in Paperless, die die alte ID nennen, dort neu setzen."
                 )
             planned = record.moved.get(str(info["id"]), [])
+            if is_tag:
+                await self._undo_tag_documents(
+                    client, record, info, planned, new_id, target_has_children, result
+                )
+                result.restored.append(
+                    {
+                        "name": name,
+                        "id": new_id,
+                        "created": created,
+                        "documents_back": result.documents_back - done_before,
+                    }
+                )
+                continue
             back = (
                 await client.document_ids_with(kind, record.target_id, planned) if planned else []
             )
@@ -745,12 +850,60 @@ class MasterdataMergeService:
             result.restored.append(
                 {"name": name, "id": new_id, "created": created, "documents_back": len(back)}
             )
-        if result.skipped:
+        if result.skipped and not is_tag:
             result.notes.append(
                 f"{len(result.skipped)} Dokument(e) sind inzwischen anders zugeordnet und "
                 "blieben unverändert."
             )
+        if is_tag:
+            if result.skipped:
+                result.notes.append(
+                    f"{len(result.skipped)} Dokument(e) gibt es in Paperless nicht mehr und "
+                    "blieben unverändert."
+                )
+            if result.not_removed:
+                result.notes.append(
+                    f"„{record.target_name}“ hat inzwischen Unter-Tags und wurde deshalb bei "
+                    f"{len(result.not_removed)} Dokument(en) nicht abgenommen (Paperless würde "
+                    "die Unter-Tags mit abnehmen)."
+                )
+            result.notes.append(
+                "Ober-Tags, die Paperless beim Zusammenführen mit angehängt hat, bleiben an den "
+                "Dokumenten und müssen bei Bedarf von Hand abgenommen werden."
+            )
         return result
+
+    async def _undo_tag_documents(
+        self,
+        client: PaperlessClient,
+        record: CorrespondentMerge,
+        info: dict,
+        planned: list[int],
+        new_id: int,
+        target_has_children: bool,
+        result: UndoResult,
+    ) -> None:
+        """Hängt den wiederhergestellten Tag allen noch vorhandenen Dokumenten an und nimmt den
+        bleibenden Tag nur bei Dokumenten ab, die ihn nicht schon vorher trugen (D4)."""
+        existing = await client.existing_document_ids(planned) if planned else []
+        existing_set = set(existing)
+        result.skipped.extend(i for i in planned if i not in existing_set)
+        carrying = (
+            set(await client.document_ids_with(TAG, record.target_id, existing))
+            if existing
+            else set()
+        )
+        had = set(info.get("had_target") or [])
+        remove = [i for i in existing if i in carrying and i not in had]
+        keep = [i for i in existing if i not in set(remove)]
+        if remove and target_has_children:
+            result.not_removed.extend(remove)
+            keep, remove = existing, []
+        if keep:
+            await client.modify_tags(keep, [new_id], [])
+        if remove:
+            await client.reassign_documents(TAG, remove, new_id, record.target_id)
+        result.documents_back += len(existing)
 
     async def merges_overview(
         self, limit: int = 50, *, kind: MasterKind | str = CORRESPONDENT

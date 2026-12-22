@@ -522,6 +522,18 @@ class PaperlessClient:
             found.extend(int(i["id"]) for i in items if i.get("id") is not None)
         return found
 
+    async def existing_document_ids(self, doc_ids: list[int]) -> list[int]:
+        """Teilmenge von doc_ids, die in Paperless noch existieren (und sichtbar sind)."""
+        found: list[int] = []
+        for start in range(0, len(doc_ids), ID_FILTER_CHUNK):
+            chunk = doc_ids[start : start + ID_FILTER_CHUNK]
+            items = await self._paged(
+                "/api/documents/",
+                {"id__in": ",".join(str(i) for i in chunk), "fields": "id", "page_size": 500},
+            )
+            found.extend(int(i["id"]) for i in items if i.get("id") is not None)
+        return found
+
     async def document_ids_for_correspondent(self, correspondent_id: int) -> list[int]:
         """IDs aller Dokumente, die dem Korrespondenten zugeordnet sind."""
         return await self.document_ids_for(CORRESPONDENT, correspondent_id)

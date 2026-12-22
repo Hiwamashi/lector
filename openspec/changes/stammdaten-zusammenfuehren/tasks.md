@@ -28,10 +28,10 @@ Prüfbefehle: `uv run pytest -q -p no:cacheprovider` (gezielt, ganze Suite am En
 - [x] 2.3 Geschützte Einträge nach D5 in Vorschau und Ausführen. Prüfen: Tests für geschütztes Tag
   als Quelle (abgelehnt), als Ziel (erlaubt), geschützten Dokumenttyp und abweichend konfigurierte
   Namen.
-- [ ] 2.4 Tag-Regeln nach D3: Unter-Tags, Posteingang, Ober-Tags in der Vorschau, `had_target` im
+- [x] 2.4 Tag-Regeln nach D3: Unter-Tags, Posteingang, Ober-Tags in der Vorschau, `had_target` im
   Protokoll. Prüfen: Tests für jede Ablehnung, für ein Dokument mit beiden Tags und für den Hinweis
   auf Ober-Tags.
-- [ ] 2.5 Rückgängig für Tags nach D4. Prüfen: Tests für beide Fälle der Spec. Dazu Ober-Tag
+- [x] 2.5 Rückgängig für Tags nach D4. Prüfen: Tests für beide Fälle der Spec. Dazu Ober-Tag
   inzwischen gelöscht, bleibender Tag mit neuen Unter-Tags (Abnehmen übersprungen, genannt) und den
   Hinweis zu mit angehängten Ober-Tags.
 

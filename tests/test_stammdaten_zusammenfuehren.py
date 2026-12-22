@@ -473,18 +473,12 @@ async def test_tags_zusammenfuehren_geruest_dokument_mit_beiden_tags(tmp_path):
     assert bulk[0]["parameters"] == {"add_tags": [1], "remove_tags": [2]}
 
 
-async def test_tag_rueckgaengig_wird_bis_aufgabe_2_5_abgelehnt(tmp_path):
+async def test_tag_rueckgaengig_ist_moeglich_und_in_der_uebersicht_markiert(tmp_path):
     fake = _tags()
     service, repo, _ = make_service(tmp_path, fake)
-    rec = await service.merge(1, [2], "sascha", kind="tag")
-    writes_before = len(fake.writes())
-    with pytest.raises(MergeError) as exc:
-        await service.undo(rec.id, "sascha")
-    assert exc.value.kind == "konflikt" and "Tags" in exc.value.message
-    assert exc.value.merge_id == rec.id and len(fake.writes()) == writes_before
-    assert repo.get_correspondent_merge(rec.id).status == "fertig"  # nicht beansprucht
+    await service.merge(1, [2], "sascha", kind="tag")
     [entry] = await service.merges_overview(kind="tag")
-    assert entry.undo_possible is False
+    assert entry.undo_possible is True
 
 
 async def test_suche_je_art_nutzt_eigenen_lauf_eigene_ki_und_merkliste(tmp_path):
@@ -653,3 +647,178 @@ async def test_korrespondenten_und_ohne_settings_ohne_schutz(tmp_path):
     assert (await service.preview(2, [1])).sources[0].protected is False
     bare = MasterdataMergeService(Repository(tmp_path / "b.db"), lambda: make_client(fake))
     assert (await bare.preview(2, [1], kind="tag")).sources[0].protected is False
+
+
+# ---- Tag-Regeln (Aufgabe 2.4) und Rückgängig für Tags (Aufgabe 2.5) ------------
+
+
+def _hierarchie() -> FakeStammdaten:
+    fake = FakeStammdaten()
+    fake.add("tag", 1, "Versicherung")
+    fake.add("tag", 2, "KFZ", parent=1, color="#112233")
+    fake.add("tag", 3, "Haftpflicht", parent=1)
+    fake.add("tag", 4, "Auto")
+    fake.add("tag", 5, "Kfz-Papiere", parent=1)
+    fake.add("tag", 6, "Enkel", parent=2)
+    fake.doc(1, tags=[1, 2])
+    fake.doc(2, tags=[4])
+    fake.doc(3, tags=[1, 5])
+    return fake
+
+
+async def test_quelle_mit_unter_tags_wird_abgelehnt_auch_in_der_vorschau(tmp_path):
+    fake = _hierarchie()
+    service, repo, cleared = make_service(tmp_path, fake)
+    for call in (service.preview, lambda t, s, kind: service.merge(t, s, "u", kind=kind)):
+        with pytest.raises(MergeError) as exc:
+            await call(4, [1], kind="tag")
+        assert exc.value.kind == "konflikt" and "Unter-Tags" in exc.value.message
+        assert "KFZ" in exc.value.message and "mitlöschen" in exc.value.message
+        assert exc.value.merge_id is None
+    # Auch ein Tag mit nur einem Enkel (children statt Nachbarn) zählt.
+    with pytest.raises(MergeError):
+        await service.preview(4, [2], kind="tag")
+    assert fake.writes() == [] and repo.list_correspondent_merges() == [] and not cleared
+
+
+async def test_posteingangs_tag_nur_in_posteingangs_tag(tmp_path):
+    fake = FakeStammdaten()
+    fake.add("tag", 1, "Eingang", is_inbox_tag=True)
+    fake.add("tag", 2, "neu", is_inbox_tag=False)
+    fake.add("tag", 3, "Eingang2", is_inbox_tag=True)
+    fake.doc(1, tags=[1])
+    service, repo, _ = make_service(tmp_path, fake)
+    for call in (service.preview, lambda t, s, kind: service.merge(t, s, "u", kind=kind)):
+        with pytest.raises(MergeError) as exc:
+            await call(2, [1], kind="tag")
+        assert exc.value.kind == "konflikt" and "Posteingangs-Tag" in exc.value.message
+    assert fake.writes() == [] and repo.list_correspondent_merges() == []
+    # Posteingang in Posteingang und normaler Tag in Posteingang sind erlaubt.
+    assert (await service.preview(3, [1], kind="tag")).target.details["inbox"] is True
+    rec = await service.merge(3, [1], "u", kind="tag")
+    assert rec.status == "fertig" and fake.docs[1]["tags"] == {3}
+    rec = await service.merge(3, [2], "u", kind="tag")
+    assert rec.status == "fertig"
+
+
+async def test_vorschau_nennt_ober_tags_kette_und_details(tmp_path):
+    fake = _hierarchie()
+    fake.add("tag", 7, "Zweig", parent=2, is_inbox_tag=True)  # Kette 7 -> 2 -> 1
+    fake.items["tag"][4]["color"] = "#abcdef"
+    fake.items["tag"][4]["is_inbox_tag"] = True
+    service, _, _ = make_service(tmp_path, fake)
+    prev = await service.preview(7, [4], kind="tag")
+    [note] = prev.notes
+    assert "„KFZ“" in note and "„Versicherung“" in note and "mit an" in note
+    assert prev.target.details == {"color": None, "parent": "KFZ", "inbox": True}
+    assert prev.sources[0].details == {"color": "#abcdef", "parent": None, "inbox": True}
+    # Ohne Ober-Tag am Ziel gibt es keinen Hinweis.
+    assert (await service.preview(4, [5], kind="tag")).notes == []
+    assert fake.writes() == []
+
+
+async def test_dokument_mit_beiden_tags_traegt_ziel_genau_einmal_und_ober_tags_kommen_mit(
+    tmp_path,
+):
+    fake = _hierarchie()
+    service, _, _ = make_service(tmp_path, fake)
+    # Ziel KFZ (Ober-Tag Versicherung); Quelle Auto; Dokument 2 trägt nur Auto.
+    fake.doc(4, tags=[1, 2, 4])  # beide
+    rec = await service.merge(2, [4], "u", kind="tag")
+    assert fake.docs[2]["tags"] == {1, 2}  # Ober-Tag mit angehängt
+    assert fake.docs[4]["tags"] == {1, 2}
+    assert rec.sources[0]["had_target"] == [4] and rec.moved == {"4": [2, 4]}
+
+
+async def test_rueckgaengig_tag_haengt_wieder_an_und_nimmt_ziel_nur_ausserhalb_had_target(
+    tmp_path,
+):
+    fake = _tags()
+    service, repo, cleared = make_service(tmp_path, fake)
+    rec = await service.merge(1, [2], "u", kind="tag")
+    cleared.clear()
+    res = await service.undo(rec.id, "u")
+    [new] = [i for i, t in fake.items["tag"].items() if t["name"] == "rewe\n\nWait"]
+    assert new != 2 and res.restored == [
+        {"name": "rewe\n\nWait", "id": new, "created": True, "documents_back": 2}
+    ]
+    assert fake.docs[1]["tags"] == {new}  # nur das neu angelegte Tag
+    assert fake.docs[2]["tags"] == {1, new}  # trug beide
+    assert fake.docs[3]["tags"] == {1}  # unberührt
+    assert res.documents_back == 2 and res.skipped == [] and res.not_removed == []
+    assert any("Ober-Tags" in n and "bleiben" in n for n in res.notes)
+    assert fake.items["tag"][new]["color"] == "#00ff00"
+    assert cleared == ["tag"]
+    assert repo.get_correspondent_merge(rec.id).status == "rueckgaengig"
+
+
+async def test_rueckgaengig_tag_stellt_ober_tag_inbox_und_rechte_wieder_her(tmp_path):
+    fake = _hierarchie()
+    fake.add("tag", 8, "Posteingang", parent=1, is_inbox_tag=True, color="#010101",
+             match="x", matching_algorithm=3, is_insensitive=False)  # fmt: skip
+    fake.items["tag"][8]["owner"] = 7
+    fake.doc(5, tags=[1, 8])
+    service, _, _ = make_service(tmp_path, fake)
+    fake.add("tag", 9, "Ziel", parent=1, is_inbox_tag=True)
+    rec = await service.merge(9, [8], "u", kind="tag")
+    res = await service.undo(rec.id, "u")
+    new = res.restored[0]["id"]
+    t = fake.items["tag"][new]
+    assert t["parent"] == 1 and t["is_inbox_tag"] is True and t["color"] == "#010101"
+    assert (t["match"], t["matching_algorithm"], t["is_insensitive"]) == ("x", 3, False)
+    assert t["owner"] == 7 and t["permissions"] is not None
+    assert fake.docs[5]["tags"] == {1, new}
+
+
+async def test_rueckgaengig_tag_ober_tag_inzwischen_geloescht(tmp_path):
+    fake = _hierarchie()
+    fake.add("tag", 8, "Quelle", parent=3)
+    fake.doc(6, tags=[1, 3, 8])
+    service, _, _ = make_service(tmp_path, fake)
+    rec = await service.merge(4, [8], "u", kind="tag")
+    del fake.items["tag"][3]  # Ober-Tag weg (Paperless-seitig gelöscht)
+    res = await service.undo(rec.id, "u")
+    new = res.restored[0]["id"]
+    assert fake.items["tag"][new].get("parent") is None
+    assert any("Ober-Tag" in n and "Quelle" in n for n in res.notes)
+    assert 4 in fake.items["tag"] and new in fake.docs[6]["tags"]
+
+
+async def test_rueckgaengig_tag_ziel_mit_neuen_unter_tags_wird_nicht_abgenommen(tmp_path):
+    fake = _tags()
+    service, _, _ = make_service(tmp_path, fake)
+    rec = await service.merge(1, [2], "u", kind="tag")
+    fake.add("tag", 50, "neuer Unter-Tag", parent=1)
+    fake.docs[1]["tags"].add(50)
+    res = await service.undo(rec.id, "u")
+    [new] = [i for i, t in fake.items["tag"].items() if t["name"] == "rewe\n\nWait"]
+    # Dokument 1 trug vorher nur das wegfallende Tag: Ziel bleibt dran, Unter-Tag unberührt.
+    assert fake.docs[1]["tags"] == {1, 50, new}
+    assert fake.docs[2]["tags"] == {1, new}
+    assert res.not_removed == [1] and res.documents_back == 2
+    assert any("Unter-Tags" in n and "nicht abgenommen" in n for n in res.notes)
+    undo_bulk = [b for m, p, b, _ in fake.requests if p.endswith("bulk_edit/")][1:]
+    assert [b["parameters"]["remove_tags"] for b in undo_bulk] == [[]]  # nur anhängen
+    assert undo_bulk[0]["documents"] == [1, 2]
+
+
+async def test_rueckgaengig_tag_verwendet_gleichnamigen_vorhandenen_tag(tmp_path):
+    fake = _tags()
+    service, _, _ = make_service(tmp_path, fake)
+    rec = await service.merge(1, [2], "u", kind="tag")
+    fake.add("tag", 60, "Rewe\n\nWAIT", color="#777777")
+    res = await service.undo(rec.id, "u")
+    assert res.restored[0]["id"] == 60 and res.restored[0]["created"] is False
+    assert fake.docs[1]["tags"] == {60} and fake.docs[2]["tags"] == {1, 60}
+    assert not [r for r in fake.requests if r[0] == "POST" and r[1] == "/api/tags/"][1:]
+    assert any("gibt es in Paperless wieder" in n for n in res.notes)
+
+
+async def test_rueckgaengig_tag_geloeschte_dokumente_werden_uebersprungen(tmp_path):
+    fake = _tags()
+    service, _, _ = make_service(tmp_path, fake)
+    rec = await service.merge(1, [2], "u", kind="tag")
+    del fake.docs[1]
+    res = await service.undo(rec.id, "u")
+    assert res.skipped == [1] and res.documents_back == 1
+    assert any("nicht mehr" in n for n in res.notes)
