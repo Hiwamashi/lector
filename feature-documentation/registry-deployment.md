@@ -106,7 +106,10 @@ eintragen.
 ## Ausrollen und Rollback
 
 Ausrollen, Rollback und Benachrichtigung beschreibt das Repository `nas-stacks`
-(`komodo/README.md`). Kurzfassung Rollback: im Stack `lector:latest` durch das zuletzt
+(`komodo/README.md`). Seit 2026-12-22 läuft Komodo auf der KIT-Plattform unter
+`komodo.krinke-it.cloud` (Anmeldung per SSO über Authentik); Lector ist dort der Service `lector`
+im Stack `paperless-ngx-stack` auf dem Server `nas`. Das alte Komodo unter `komodo.nerd-wg.eu`
+ist abgeschaltet. Kurzfassung Rollback: im Stack `lector:latest` durch das zuletzt
 funktionierende `lector:git-<sha7>` ersetzen und neu deployen. Die verfügbaren Tags zeigt
 `scw registry tag list image-id=<id> region=nl-ams` bzw. die Scaleway-Konsole.
 
