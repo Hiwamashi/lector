@@ -33,6 +33,12 @@ bestätigt: Einrichtung, Anmeldung über das Anmeldefenster der Plattform, Histo
 übergeben, Teilen-Menü, Abmelden und erneute Anmeldung. Die Anmeldung über Paperless gibt es seit
 dem Change `paperless-anmeldung-entfernen` nicht mehr; der Stand vom 2026-10-13 oben ist historisch.
 
+## Stand der Abnahme (2026-12-22): Alltagsbereiche (ios-alltag)
+
+Build 0.1.0 (5) aus TestFlight, Server-Image aus Merge `fe1180b` (PR #46). Von Sascha bestätigt:
+Abschnitt 11 vollständig, darunter GiroCode mit einer Banking-App, Bearbeiten mit Konflikt und
+SevDesk-Export mit Rückfrage.
+
 ---
 
 ## 1. Einrichtung und Anmeldung
