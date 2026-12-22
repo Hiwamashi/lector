@@ -31,15 +31,23 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 import httpx
 
 from .config import Settings
-from .correspondent_candidates import CandidateGroup
+from .correspondent_candidates import (
+    CandidateGroup,
+    CorrEntry,
+    combine,
+    find_groups,
+    sort_groups,
+)
+from .correspondent_llm import CorrespondentRater
 from .paperless import (
     PaperlessClient,
     PaperlessError,
+    PaperlessFieldError,
     PaperlessPermissionError,
     correspondent_snapshot,
 )
@@ -56,6 +64,15 @@ _ALGORITHMS = {
     5: "ähnliche Schreibweise (unscharf)",
     6: "automatisch gelernt",
 }
+
+
+SUPERUSER_MESSAGE = (
+    "Zusammenführen braucht einen Paperless-Superuser: Lectors Paperless-Konto ist keiner. "
+    "Sonst verlören Dokumente, die das Konto nicht sehen darf, beim Löschen des Eintrags "
+    "ihren Korrespondenten."
+)
+
+STALE_ERROR = "Unterbrochen (z. B. durch einen Neustart); Ergebnis unvollständig."
 
 
 class MergeError(Exception):
@@ -89,6 +106,8 @@ class MergePreview:
     # Summe der umzuhängenden Dokumente und erwartete Zahl beim bleibenden Eintrag.
     documents_to_move: int
     target_total_after: int
+    # False, wenn Lectors Paperless-Konto kein Superuser ist: Ausführen ist dann gesperrt.
+    superuser: bool = True
 
 
 @dataclass
@@ -146,6 +165,13 @@ def _fail(exc: Exception, what: str, merge_id: int | None = None) -> MergeError:
 _PAPERLESS_ERRORS = (PaperlessError, httpx.HTTPError)
 
 
+def _rater_factory(settings: Settings) -> Callable[[], CorrespondentRater] | None:
+    """Fabrik des KI-Bewerters, nur wenn die KI-Bewertung eingeschaltet ist."""
+    if not settings.correspondent_llm_enabled:
+        return None
+    return lambda: CorrespondentRater(settings.anthropic_api_key, settings.correspondent_llm_model)
+
+
 class CorrespondentMergeService:
     def __init__(
         self,
@@ -153,19 +179,26 @@ class CorrespondentMergeService:
         client_factory: Callable[[], PaperlessClient],
         *,
         on_names_changed: Callable[[], None] | None = None,
+        rater_factory: Callable[[], CorrespondentRater] | None = None,
+        ai_timeout: float = 60.0,
     ) -> None:
         self.repo = repo
         self._client_factory = client_factory
         self._on_names_changed = on_names_changed
+        # Ohne Fabrik ist die KI-Bewertung aus (Suche nur per Namensvergleich).
+        self.rater_factory = rater_factory
+        self.ai_timeout = ai_timeout
         self._lock = asyncio.Lock()
 
     @classmethod
     def from_sync(cls, sync) -> CorrespondentMergeService:  # noqa: ANN001 (PaperlessSync)
         """Baut den Dienst aus einer ``PaperlessSync``-Instanz (Repository, Client, Namenscache)."""
+        settings: Settings = sync.settings
         return cls(
             sync.repo,
             lambda: sync._paperless(),  # späte Auflösung: Tests ersetzen ``_paperless``
             on_names_changed=sync.clear_correspondent_names,
+            rater_factory=_rater_factory(settings),
         )
 
     @classmethod
@@ -180,6 +213,7 @@ class CorrespondentMergeService:
             repo,
             lambda: PaperlessClient(settings.paperless_url, settings.paperless_token),
             on_names_changed=on_names_changed,
+            rater_factory=_rater_factory(settings),
         )
 
     def _names_changed(self) -> None:
@@ -226,11 +260,18 @@ class CorrespondentMergeService:
                 + ". Bitte die Suche neu starten.",
             )
 
+    async def _is_superuser(self, client: PaperlessClient) -> bool:
+        try:
+            return await client.is_superuser()
+        except _PAPERLESS_ERRORS as exc:
+            raise _fail(exc, "Paperless-Rechte prüfen") from exc
+
     async def preview(self, target_id: int, source_ids: list[int]) -> MergePreview:
         """Frische Vorschau für die Rückfrage; ändert nichts."""
         sources = self._check_selection(target_id, source_ids)
         async with self._client_factory() as client:
             current = await self._read_all(client)
+            superuser = await self._is_superuser(client)
         self._require(current, target_id, sources)
         target = self._entry(current[target_id])
         entries = [self._entry(current[i]) for i in sources]
@@ -240,7 +281,54 @@ class CorrespondentMergeService:
             sources=entries,
             documents_to_move=move,
             target_total_after=target.document_count + move,
+            superuser=superuser,
         )
+
+    async def entries(self) -> dict[int, CorrEntry]:
+        """Alle Korrespondenten frisch aus Paperless (ID -> Name und Dokumentzahl)."""
+        async with self._client_factory() as client:
+            current = await self._read_all(client)
+        return {
+            i: CorrEntry(i, str(item.get("name") or ""), int(item.get("document_count") or 0))
+            for i, item in current.items()
+        }
+
+    # ---- Suche -----------------------------------------------------------
+
+    async def search(self, user: str | None = None) -> CandidateRun:
+        """Kandidatensuche (Design D6): frisch lesen, Namensvergleich, bei eingeschalteter
+        KI-Bewertung deren Urteil dazu, sortieren und als letzte Suche speichern.
+
+        ``ai_status``: ``ok``, ``aus`` (nicht eingerichtet, es ging nichts nach außen) oder
+        ``fehler`` (KI-Aufruf gescheitert oder nach ``ai_timeout`` Sekunden abgebrochen; das
+        Ergebnis stammt dann nur aus dem Namensvergleich, ``ai_error`` nennt den Grund).
+        Paperless-Fehler beim Lesen werden als ``MergeError`` geworfen.
+        """
+        by_id = await self.entries()
+        entries = list(by_id.values())
+        name_groups = find_groups(entries)
+        rated: list[CandidateGroup] = []
+        ai_status, ai_error = "aus", None
+        if self.rater_factory is not None:
+            try:
+                async with self.rater_factory() as rater:
+                    rated = await asyncio.wait_for(
+                        rater.rate(entries, name_groups), timeout=self.ai_timeout
+                    )
+                ai_status = "ok"
+            except TimeoutError:
+                ai_status, ai_error = "fehler", f"Zeitüberschreitung nach {self.ai_timeout:g} s"
+            except Exception as exc:  # die KI darf die Suche nie verhindern
+                log.warning("KI-Bewertung der Korrespondenten fehlgeschlagen: %s", exc)
+                ai_status, ai_error = "fehler", str(exc) or exc.__class__.__name__
+        groups = sort_groups(combine(name_groups, rated), by_id)
+        self.store_run(groups, ai_status, ai_error)
+        log.info(
+            "Kandidatensuche (%s): %d Gruppen, KI %s", user or "-", len(groups), ai_status
+        )
+        run = self.last_run()
+        assert run is not None
+        return run
 
     # ---- Zusammenführen --------------------------------------------------
 
@@ -260,6 +348,10 @@ class CorrespondentMergeService:
         async with self._lock, self._client_factory() as client:
             current = await self._read_all(client)
             self._require(current, target_id, sources)
+            # Vor dem ersten Schreiben: Ohne Superuser verlören unsichtbare Dokumente beim
+            # Löschen des Eintrags ihren Korrespondenten (SET_NULL).
+            if not await self._is_superuser(client):
+                raise MergeError("rechte", SUPERUSER_MESSAGE)
             target_name = str(current[target_id].get("name") or "")
             infos: list[dict] = [
                 {
@@ -282,22 +374,17 @@ class CorrespondentMergeService:
             except MergeError as exc:
                 exc.merge_id = merge_id
                 error = exc
-            # Lectors Daten und Cache auch nach Teilerfolg nachziehen (D5).
-            done = [i for i in infos if i["deleted"]]
-            if done:
-                self.repo.rename_invoice_correspondents(
-                    [doc for i in done for doc in moved.get(str(i["id"]), [])],
-                    target_name,
-                    old_names=[i["name"] for i in done],
-                )
-            self._names_changed()
-            self.repo.update_correspondent_merge(
-                merge_id,
-                sources=infos,
-                moved=moved,
-                status="teilweise" if error else "fertig",
-                error=error.message if error else None,
-            )
+            except BaseException as exc:
+                # Unerwartet (auch Abbruch): Nachziehen und Status laufen trotzdem, dann weiter.
+                await self._finish(
+                    client, merge_id, target_id, target_name, infos, moved,
+                    f"Unerwarteter Fehler beim Zusammenführen: {exc.__class__.__name__}: {exc}",
+                )  # fmt: skip
+                raise
+            await self._finish(
+                client, merge_id, target_id, target_name, infos, moved,
+                error.message if error else None,
+            )  # fmt: skip
             if error:
                 log.warning("Zusammenführung #%d unvollständig: %s", merge_id, error.message)
                 raise error
@@ -305,6 +392,57 @@ class CorrespondentMergeService:
             record = self.repo.get_correspondent_merge(merge_id)
             assert record is not None
             return record
+
+    async def _finish(
+        self,
+        client: PaperlessClient,
+        merge_id: int,
+        target_id: int,
+        target_name: str,
+        infos: list[dict],
+        moved: dict[str, list[int]],
+        error: str | None,
+    ) -> None:
+        """Zieht Lectors Daten und Cache nach (D5) und setzt den Abschlussstatus; läuft auch
+        nach unerwarteten Fehlern. Der Status wird in jedem Fall geschrieben."""
+        try:
+            try:
+                docs: list[int] = []
+                old_names: list[str] = []
+                for info in infos:
+                    ids = moved.get(str(info["id"]))
+                    if not ids:
+                        continue
+                    if info["deleted"]:
+                        docs += ids
+                        old_names.append(info["name"])
+                        continue
+                    # Teilergebnis: umgehängt ist, was beim Quelleintrag nicht mehr liegt.
+                    # Lässt sich das nicht bestimmen, bleibt der Name unverändert.
+                    try:
+                        remaining = set(await client.document_ids_for_correspondent(info["id"]))
+                    except _PAPERLESS_ERRORS as exc:
+                        log.warning("Nachzählen für „%s“ gescheitert: %s", info["name"], exc)
+                        continue
+                    docs += [d for d in ids if d not in remaining]
+                if docs or old_names:
+                    self.repo.rename_invoice_correspondents(
+                        docs, target_name, old_names=old_names
+                    )
+            except Exception:
+                log.exception("Rechnungsnamen nach Zusammenführung #%d nicht nachgezogen", merge_id)
+            try:
+                self._names_changed()
+            except Exception:
+                log.exception("Namenscache nach Zusammenführung #%d nicht geleert", merge_id)
+        finally:
+            self.repo.update_correspondent_merge(
+                merge_id,
+                sources=infos,
+                moved=moved,
+                status="teilweise" if error else "fertig",
+                error=error,
+            )
 
     async def _merge_one(
         self,
@@ -347,6 +485,11 @@ class CorrespondentMergeService:
             record = self.repo.get_correspondent_merge(merge_id)
             if record is None:
                 raise MergeError("nicht_gefunden", "Zusammenführung nicht gefunden.", merge_id)
+            if record.status == "laeuft":
+                # Wir halten die Sperre: Es läuft nichts mehr (z. B. Neustart mittendrin).
+                self.repo.update_correspondent_merge(
+                    merge_id, status="teilweise", error=record.error or STALE_ERROR
+                )
             previous = self.repo.claim_correspondent_undo(merge_id)
             if previous is None:
                 raise MergeError(
@@ -375,22 +518,35 @@ class CorrespondentMergeService:
                 f"Rückgängig ist nicht möglich: „{record.target_name}“ gibt es in Paperless "
                 "nicht mehr.",
             )
-        by_name = {str(i.get("name") or "").casefold(): int(k) for k, i in current.items()}
+        # Gleichnamige Einträge: nie der bleibende Eintrag, und nur bei genau einem Treffer.
+        by_name: dict[str, list[int]] = {}
+        for k, i in current.items():
+            if int(k) != record.target_id:
+                by_name.setdefault(str(i.get("name") or "").casefold(), []).append(int(k))
         result = UndoResult()
         for info in record.sources:
             name = info["name"]
-            existing = by_name.get(name.casefold())
-            if existing is not None:
-                new_id, created = existing, False
+            matches = by_name.get(name.casefold(), [])
+            if len(matches) == 1:
+                new_id, created = matches[0], False
                 if info.get("deleted"):
                     result.notes.append(
                         f"„{name}“ gibt es in Paperless wieder; dieser Eintrag wurde verwendet "
                         "und behielt seine Einstellungen."
                     )
             else:
-                new_id = await client.create_correspondent_full(info["settings"])
+                try:
+                    new_id = await client.create_correspondent_full(info["settings"])
+                except PaperlessFieldError as exc:
+                    raise MergeError(
+                        "konflikt",
+                        f"„{name}“ lässt sich nicht neu anlegen ({exc}): Es gibt in Paperless "
+                        "schon einen gleichnamigen Eintrag, der nicht eindeutig zuzuordnen ist "
+                        "(oder es ist der bleibende Eintrag). Bitte dort umbenennen und "
+                        "Rückgängig erneut versuchen.",
+                    ) from exc
                 created = True
-                by_name[name.casefold()] = new_id
+                by_name[name.casefold()] = [new_id]
                 result.notes.append(
                     f"„{name}“ hat die neue ID {new_id} (vorher {info['id']}); Regeln, "
                     "Workflows und Ansichten in Paperless, die die alte ID nennen, dort neu setzen."
@@ -424,6 +580,15 @@ class CorrespondentMergeService:
         Kann Paperless nicht gelesen werden, gilt Rückgängig vorsichtshalber als nicht möglich.
         """
         records = self.repo.list_correspondent_merges(limit)
+        if not self._lock.locked():
+            # Ein Eintrag ``laeuft`` ohne aktiven Lauf blieb nach Abbruch/Neustart stehen: Er gilt
+            # als Teilergebnis und lässt sich rückgängig machen.
+            records = [
+                replace(r, status="teilweise", error=r.error or STALE_ERROR)
+                if r.status == "laeuft"
+                else r
+                for r in records
+            ]
         existing: set[int] | None = None
         if any(r.status in ("fertig", "teilweise") for r in records):
             try:
@@ -463,18 +628,31 @@ class CorrespondentMergeService:
             json.dumps([g.to_dict() for g in groups], ensure_ascii=False), ai_status, ai_error
         )
 
-    def last_run(self) -> CandidateRun | None:
-        """Die letzte Suche ohne Gruppen, die Teilmenge einer abgelehnten Gruppe sind (D7)."""
+    def last_run(self, existing_ids: set[int] | None = None) -> CandidateRun | None:
+        """Die letzte Suche ohne Gruppen, die Teilmenge einer abgelehnten Gruppe sind (D7).
+
+        Mit ``existing_ids`` (frisch gelesene Korrespondenten-IDs) werden die Gruppen zuerst auf
+        existierende IDs reduziert (unter 2 entfällt die Gruppe); die Teilmengenprüfung läuft
+        auf der reduzierten Menge, damit veraltete IDs eine abgelehnte Gruppe nicht wieder
+        auftauchen lassen.
+        """
         row = self.repo.get_candidate_run()
         if row is None:
             return None
         rejected = [set(r["ids"]) for r in self.repo.list_not_duplicates()]
         groups = [CandidateGroup.from_dict(d) for d in json.loads(row["groups_json"])]
+        if existing_ids is not None:
+            groups = [
+                replace(g, ids=[i for i in g.ids if i in existing_ids])
+                for g in groups
+            ]
+            groups = [g for g in groups if len(g.ids) >= 2]
         visible = [g for g in groups if not any(set(g.ids) <= r for r in rejected)]
         return CandidateRun(row["created_at"], visible, row["ai_status"], row["ai_error"])
 
 
 __all__ = [
+    "SUPERUSER_MESSAGE",
     "CandidateRun",
     "CorrespondentMergeService",
     "MergeEntry",

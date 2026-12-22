@@ -38,6 +38,7 @@ class FakePaperless:
         self.apply_bulk = True  # False: Sammeländerung läuft, ändert aber nichts
         self.bulk_calls: list[list[int]] = []
         self.next_id = 100
+        self.superuser = True  # Antwort von /api/ui_settings/
         self._task_polls = 0
 
     def add(self, cid: int, name: str, docs: int = 0, **extra) -> None:
@@ -77,9 +78,13 @@ class FakePaperless:
         if (m, p) in self.fail:
             return self.fail[(m, p)]
         q = request.url.params
+        if p == "/api/ui_settings/" and m == "GET":
+            return httpx.Response(200, json={"user": {"id": 1, "is_superuser": self.superuser}})
         if p == "/api/correspondents/" and m == "GET":
             return self._page(request, [self._corr_json(c) for c in self.corr.values()])
         if p == "/api/correspondents/" and m == "POST":
+            if any(c["name"].casefold() == body["name"].casefold() for c in self.corr.values()):
+                return httpx.Response(400, json={"name": ["Name ist bereits vergeben"]})
             self.next_id += 1
             self.corr[self.next_id] = {
                 "id": self.next_id, "name": body["name"], "match": body["match"],
@@ -654,3 +659,152 @@ async def test_from_sync_nutzt_client_weg_und_cache(tmp_path):
     assert rec.status == "fertig"
     assert "correspondent" not in sync._name_cache and "tag" in sync._name_cache
     assert ("correspondent", 9) not in sync._name_misses
+
+
+# ---- Review-Befunde: Superuser, Teilergebnis, Abbruch, Rückgängig ----------
+
+
+async def test_merge_ohne_superuser_wird_vor_dem_ersten_schreiben_abgelehnt(tmp_path):
+    fake = _telekom()
+    fake.superuser = False
+    service, repo, cleared = make_service(tmp_path, fake)
+    with pytest.raises(MergeError) as exc:
+        await service.merge(2, [1], "sascha")
+    assert exc.value.kind == "rechte" and "Superuser" in exc.value.message
+    assert exc.value.merge_id is None and repo.list_correspondent_merges() == []
+    assert fake.writes() == [] and 1 in fake.corr and not cleared
+
+
+async def test_preview_meldet_fehlenden_superuser_und_aendert_nichts(tmp_path):
+    fake = _telekom()
+    service, _, _ = make_service(tmp_path, fake)
+    assert (await service.preview(2, [1])).superuser is True
+    fake.superuser = False
+    assert (await service.preview(2, [1])).superuser is False
+    assert fake.writes() == []
+
+
+async def test_client_is_superuser_liest_ui_settings():
+    fake = FakePaperless()
+    async with make_client(fake) as client:
+        assert await client.is_superuser() is True
+        fake.superuser = False
+        assert await client.is_superuser() is False
+    assert fake.requests[0][:2] == ("GET", "/api/ui_settings/")
+
+
+def test_suchlauf_reduziert_auf_existierende_ids_vor_der_teilmengenpruefung(tmp_path):
+    service, _, _ = make_service(tmp_path, FakePaperless())
+    service.store_run(
+        [CandidateGroup([3, 4, 5], "name"), CandidateGroup([6, 7], "name"),
+         CandidateGroup([1, 2], "name")], "ok", None
+    )  # fmt: skip
+    service.reject([3, 4], ["C", "D"], "sascha")  # angezeigt wurde die Gruppe ohne die tote ID 5
+    assert [g.ids for g in service.last_run().groups] == [[3, 4, 5], [6, 7], [1, 2]]
+    run = service.last_run({1, 2, 3, 4, 6})
+    assert [g.ids for g in run.groups] == [[1, 2]]  # {3,4} abgelehnt, {6} unter 2
+
+
+async def _teilweise_umhaengen(tmp_path, count_fails: bool = False):
+    """Quelle 1 (Dokumente 1, 2): Die Sammeländerung hängt nur Dokument 1 um und meldet 500."""
+    fake = _telekom()
+    service, repo, cleared = make_service(tmp_path, fake)
+    a = _invoice(repo, 1, "Telekom")
+    b = _invoice(repo, 2, "Telekom")
+    original = fake.__call__
+    counts = {"src": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path, q = request.url.path, request.url.params
+        if request.method == "POST" and path == "/api/documents/bulk_edit/":
+            fake.docs[1] = 2
+            return httpx.Response(500)
+        if path == "/api/documents/" and q.get("correspondent__id") == "1":
+            counts["src"] += 1
+            if count_fails and counts["src"] >= 2:
+                return httpx.Response(500)
+        return original(request)
+
+    service._client_factory = lambda: make_client_with(handler)
+    return service, repo, fake, a, b, cleared
+
+
+async def test_teilergebnis_benennt_rechnungen_der_umgehaengten_dokumente(tmp_path):
+    service, repo, fake, a, b, cleared = await _teilweise_umhaengen(tmp_path)
+    with pytest.raises(MergeError):
+        await service.merge(2, [1], "sascha")
+    assert 1 in fake.corr  # Quelle nicht gelöscht
+    assert repo.get_invoice(a).correspondent == "Telekom Deutschland GmbH"  # umgehängt
+    assert repo.get_invoice(b).correspondent == "Telekom"  # liegt noch bei der Quelle
+    assert cleared
+
+
+async def test_teilergebnis_ohne_nachzaehlen_aendert_keinen_namen(tmp_path):
+    service, repo, fake, a, b, _ = await _teilweise_umhaengen(tmp_path, count_fails=True)
+    with pytest.raises(MergeError):
+        await service.merge(2, [1], "sascha")
+    assert repo.get_invoice(a).correspondent == "Telekom"
+    assert repo.get_invoice(b).correspondent == "Telekom"
+    assert repo.list_correspondent_merges()[0].status == "teilweise"
+
+
+async def test_unerwartete_ausnahme_zieht_nach_setzt_status_und_wird_weitergereicht(tmp_path):
+    fake = _telekom()
+    fake.add(3, "Telekom AG", docs=1)
+    service, repo, cleared = make_service(tmp_path, fake)
+    a = _invoice(repo, 1, "Telekom")
+    original = fake.__call__
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/api/documents/bulk_edit/":
+            if 6 in json.loads(request.content)["documents"]:
+                raise RuntimeError("kaputt")
+        return original(request)
+
+    service._client_factory = lambda: make_client_with(handler)
+    with pytest.raises(RuntimeError):
+        await service.merge(2, [1, 3], "sascha")
+    rec = repo.list_correspondent_merges()[0]
+    assert rec.status == "teilweise" and "Unerwarteter Fehler" in rec.error
+    assert "kaputt" in rec.error
+    assert [s["deleted"] for s in rec.sources] == [True, False]
+    assert repo.get_invoice(a).correspondent == "Telekom Deutschland GmbH"
+    assert cleared
+    assert not service._lock.locked()
+
+
+async def test_abbruch_wird_nicht_geschluckt_und_status_gesetzt(tmp_path):
+    fake = _telekom()
+    service, repo, cleared = make_service(tmp_path, fake)
+    original = fake.__call__
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/api/documents/bulk_edit/":
+            raise asyncio.CancelledError
+        return original(request)
+
+    service._client_factory = lambda: make_client_with(handler)
+    with pytest.raises(asyncio.CancelledError):
+        await service.merge(2, [1], "sascha")
+    rec = repo.list_correspondent_merges()[0]
+    assert rec.status == "teilweise" and rec.error and cleared
+
+
+async def test_undo_gleichnamige_eintraege_nicht_eindeutig_meldet_konflikt(tmp_path):
+    service, repo, fake, rec, _, _ = await _merged(tmp_path)
+    fake.corr[50] = {**fake.corr[2], "id": 50, "name": "Telekom"}
+    fake.corr[51] = {**fake.corr[2], "id": 51, "name": "TELEKOM"}
+    with pytest.raises(MergeError) as exc:
+        await service.undo(rec.id, "sascha")
+    assert exc.value.kind == "konflikt" and "Telekom" in exc.value.message
+    assert repo.get_correspondent_merge(rec.id).status == "fertig"  # erneut versuchbar
+    assert fake.docs_of(50) == [] and fake.docs_of(51) == []
+
+
+async def test_undo_nutzt_nie_den_bleibenden_eintrag_als_gleichnamigen(tmp_path):
+    service, repo, fake, rec, _, _ = await _merged(tmp_path)
+    fake.corr[2]["name"] = "telekom"  # bleibender Eintrag heißt jetzt wie die Quelle
+    with pytest.raises(MergeError) as exc:
+        await service.undo(rec.id, "sascha")  # neu anlegen scheitert am Namenskonflikt (400)
+    assert exc.value.kind == "konflikt"
+    assert len(fake.docs_of(2)) == 5  # nichts auf den bleibenden Eintrag zurück verschoben

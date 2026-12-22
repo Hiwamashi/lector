@@ -85,6 +85,14 @@ Die IDs werden **vor** dem Umhängen gespeichert. So kann Rückgängig auch nach
 richtigen Dokumente zurückhängen. Verworfen: erst löschen, dann umhängen. Paperless setzt beim
 Löschen den Korrespondenten der Dokumente auf leer, und die Zuordnung wäre verloren.
 
+**Vorbedingung Superuser.** Löscht Lector den Quelleintrag, setzt Paperless den Korrespondenten aller
+zugeordneten Dokumente auf leer (SET_NULL), auch solcher, die das Token nicht sehen darf. Deren IDs
+liefert die Dokumentliste nicht, sie werden also nicht umgehängt. Deshalb prüft Lector vor dem ersten
+Schreiben (in `merge` und `preview`), ob sein Paperless-Nutzer Superuser ist: `GET /api/ui_settings/`,
+Feld `user.is_superuser` (`UiSettingsView` in `src/documents/views.py`, Paperless-ngx v3.6.2). Ist er
+keiner, wirft `merge` `MergeError("rechte")` mit einer klaren Meldung, ohne Protokolleintrag und ohne
+Schreibzugriff. Die Vorschau zeigt dieselbe Warnung, die Rückfrage bietet kein Ausführen an.
+
 **D3 – Kandidaten per Namensvergleich (ohne externe Dienste).** Vereinheitlichen: Kleinschreibung,
 Umlaute bleiben, Satzzeichen zu Leerzeichen, Rechtsformen aus einer festen Liste entfernen (GmbH,
 mbH, AG, KG, OHG, UG, SE, GbR, e. V., Co., Ltd, Inc, haftungsbeschränkt). Zwei Einträge kommen in

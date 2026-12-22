@@ -790,6 +790,20 @@ def test_korrespondenten_ki_ohne_angabe_folgt_dem_schluessel():
     assert Settings(_env_file=None, ANTHROPIC_API_KEY="").correspondent_llm_enabled is False
 
 
+def test_korrespondenten_ki_leer_gilt_als_ohne_angabe():
+    s = Settings(_env_file=None, ANTHROPIC_API_KEY="sk-ant-x", FEATURE_CORRESPONDENT_LLM="")
+    assert s.feature_correspondent_llm is None and s.correspondent_llm_enabled is True
+    s = Settings(_env_file=None, ANTHROPIC_API_KEY="", FEATURE_CORRESPONDENT_LLM="  ")
+    assert s.feature_correspondent_llm is None and s.correspondent_llm_enabled is False
+
+
+def test_validate_settings_korrespondenten_ki_leer_ist_kein_startabbruch(tmp_path):
+    s = _vollstaendige_documentai_settings(
+        tmp_path, FEATURE_CORRESPONDENT_LLM="", ANTHROPIC_API_KEY=""
+    )
+    assert validate_settings(s) == []
+
+
 def test_korrespondenten_ki_false_schaltet_ab():
     s = Settings(_env_file=None, ANTHROPIC_API_KEY="sk-ant-x", FEATURE_CORRESPONDENT_LLM="false")
     assert s.correspondent_llm_enabled is False

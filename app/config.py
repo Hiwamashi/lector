@@ -193,6 +193,14 @@ class Settings(BaseSettings):
     # true = Cookie nur über HTTPS senden (Betrieb hinter TLS-terminierendem Proxy).
     session_cookie_secure: bool = Field(default=False, alias="SESSION_COOKIE_SECURE")
 
+    @field_validator("feature_correspondent_llm", mode="before")
+    @classmethod
+    def _correspondent_llm_leer_ist_ohne_angabe(cls, value: object) -> object:
+        """Ein leeres `FEATURE_CORRESPONDENT_LLM=` gilt als „ohne Angabe“ (None)."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @field_validator("auth_mode", mode="before")
     @classmethod
     def _auth_mode_paperless_entfallen(cls, value: object) -> object:

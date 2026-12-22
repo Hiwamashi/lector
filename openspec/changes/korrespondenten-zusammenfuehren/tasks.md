@@ -53,7 +53,7 @@ Ende einer Gruppe) und `uv run ruff check`.
 
 ## 4. Weboberfläche (D6, D9)
 
-- [ ] 4.1 Routen unter `/archiv/korrespondenten` laut D9, nur bei aktivem Archiv und mit Anmeldung.
+- [x] 4.1 Routen unter `/archiv/korrespondenten` laut D9, nur bei aktivem Archiv und mit Anmeldung.
   Rückfrageseite mit frischen Zahlen und Zuordnungsregeln. `bestaetigt=1` ist Pflicht. Prüfen:
   Tests in `tests/test_korrespondenten_web.py` für Seite, Suche mit und ohne KI, Rückfrage, Abbruch
   ohne Änderung, Ausführen, Ablehnen, Zurücknehmen, Rückgängig und 404 ohne Archiv.
@@ -61,7 +61,7 @@ Ende einer Gruppe) und `uv run ruff check`.
   Urteil sortiert, Kontrollkästchen, Auswahl „bleibt“ mit Vorbelegung, Protokoll, abgelehnte Gruppen,
   Hinweis „Suche läuft“ beim Absenden. Link im Kopf der Archivseite. Prüfen: Sichtprüfung lokal bei
   1440 und 390 px, hell und dunkel; Tests prüfen Sortierung und Vorbelegung im HTML.
-- [ ] 4.3 Doku: `feature-documentation/paperless-integration/korrespondenten-zusammenfuehren.md`
+- [x] 4.3 Doku: `feature-documentation/paperless-integration/korrespondenten-zusammenfuehren.md`
   (Ablauf, Rückgängig, Grenzen, Konfiguration). `metadaten-pflege.md`, `PRODUCT.md` und
   `CLAUDE.md` erhalten die neue Grenze, `prd/PROGRESS.md` einen eigenen Abschnitt. Prüfen:
   `rg -n "Zusammenführen folgt" PRODUCT.md CLAUDE.md feature-documentation` findet nichts mehr.

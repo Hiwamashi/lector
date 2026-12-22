@@ -108,6 +108,12 @@ sein.
 - **THEN** löscht Lector diesen Eintrag nicht, zeigt den Fehler und protokolliert, was bis dahin
   geändert wurde
 
+#### Scenario: Paperless-Nutzer ohne Superuser-Rechte
+
+- **WHEN** Lectors Paperless-Nutzer kein Superuser ist
+- **THEN** führt Lector nicht zusammen und meldet, dass dafür ein Superuser nötig ist, weil sonst
+  Dokumente ohne Leserecht ihren Korrespondenten verlieren würden
+
 #### Scenario: Fehlende Rechte
 
 - **WHEN** Lectors Paperless-Token keinen Korrespondenten löschen darf

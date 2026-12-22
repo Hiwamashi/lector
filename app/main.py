@@ -58,6 +58,8 @@ from .config import (
     load_session_secret,
     warn_auth_proxy_config,
 )
+from .correspondent_candidates import sort_groups
+from .correspondent_merge import SUPERUSER_MESSAGE, CorrespondentMergeService, MergeError
 from .dateiauslieferung import (
     _ORIGINAL_DOWNLOAD_TYPES,
     _ORIGINAL_PREVIEW_TYPES,
@@ -581,6 +583,8 @@ async def lifespan(app: FastAPI):
     app.state.repo = repo
     app.state.bus = bus
     app.state.sync = sync
+    # Ein Dienst je Prozess: Die Sperre gegen parallele Zusammenführungen hängt an der Instanz.
+    app.state.correspondent_merge = CorrespondentMergeService.from_sync(sync)
     app.state.paperless_link = linker
     app.state.worker = worker
     await worker.start()
@@ -2493,6 +2497,271 @@ async def archive_fragment(
         von=von, bis=bis, sort=sort, doc=doc,
     )  # fmt: skip
     return templates.TemplateResponse(request, "partials/archive_rows.html", ctx)
+
+
+# ---- Korrespondenten zusammenführen (Change korrespondenten-zusammenfuehren) ---------
+
+MERGE_BASE = "/archiv/korrespondenten"
+MERGE_VERDICT_LABELS = {
+    "gleich": "Wahrscheinlich dieselbe Organisation",
+    "unsicher": "Unsicher",
+    "verschieden": "Wahrscheinlich verschieden",
+    None: "Nur Namensvergleich",
+}
+# HTTP-Status je Fehlerart, wenn eine Aktion die Seite mit Fehlermeldung neu zeigt.
+_MERGE_ERROR_STATUS = {"rechte": 403, "paperless": 502, "nicht_gefunden": 409, "konflikt": 409}
+_MERGE_AI_NOTES = {
+    "aus": (
+        "Die KI-Bewertung ist nicht eingeschaltet; "
+        "die Gruppen stammen nur aus dem Namensvergleich."
+    ),
+    "ok": (
+        "Die KI hat die Gruppen bewertet. Sie ändert nichts; "
+        "zusammengeführt wird nur nach Ihrer Bestätigung."
+    ),
+}
+
+
+def _without(ids: list[int], target_id: int) -> list[int]:
+    """Der bleibende Eintrag darf in der Auswahl angehakt sein; er fällt nicht weg."""
+    return [i for i in ids if i != target_id]
+
+
+def _merge_service(request: Request) -> CorrespondentMergeService:
+    return request.app.state.correspondent_merge
+
+
+_MERGE_PARTIAL = "Das Teilergebnis steht im Protokoll und lässt sich rückgängig machen."
+
+
+def _merge_error_text(exc: MergeError) -> str:
+    if exc.kind == "rechte" and exc.message != SUPERUSER_MESSAGE:
+        text = (
+            "In Paperless fehlt die Berechtigung für diese Änderung. Das Konto von Lector braucht "
+            "Rechte zum Ändern von Dokumenten sowie zum Anlegen und Löschen von Korrespondenten."
+        )
+    else:
+        text = exc.message
+    return f"{text} {_MERGE_PARTIAL}" if exc.merge_id else text
+
+
+def _merge_notice(request: Request, ergebnis: str | None, merge_id: str | None) -> str | None:
+    """Ergebnismeldung nach einer Aktion (PRG); nur feste Codes, kein freier Text aus der URL."""
+    service = _merge_service(request)
+    record = service.repo.get_correspondent_merge(_int_or_none(merge_id) or 0)
+    if ergebnis == "suche":
+        return "Die Suche ist abgeschlossen."
+    if ergebnis == "abgelehnt":
+        return "Die Gruppe wird nicht mehr vorgeschlagen. Unten lässt sich das zurücknehmen."
+    if ergebnis == "zurueckgenommen":
+        return "Die Markierung ist zurückgenommen. Die Gruppe erscheint wieder."
+    if ergebnis == "zusammengefuehrt" and record is not None:
+        names = ", ".join(f"„{s['name']}“" for s in record.sources)
+        count = sum(len(v) for v in record.moved.values())
+        return (
+            f"Zusammengeführt: {names} in „{record.target_name}“ "
+            f"({count} {'Dokument' if count == 1 else 'Dokumente'} umgehängt)."
+        )
+    if ergebnis == "rueckgaengig" and record is not None and record.undo_result:
+        res = record.undo_result
+        text = (
+            f"Rückgängig gemacht: {len(res.get('restored', []))} Einträge wiederhergestellt, "
+            f"{res.get('documents_back', 0)} Dokumente zurückgehängt."
+        )
+        notes = " ".join(res.get("notes", []))
+        return f"{text} {notes}".strip()
+    return None
+
+
+def _merge_groups(run, by_id: dict) -> list[dict]:
+    """Gruppen der letzten Suche für die Anzeige, sortiert (gleich, unsicher, ohne Urteil,
+    verschieden) mit frischen Namen und Zahlen. Einträge, die es nicht mehr gibt, entfallen.
+
+    Vorbelegung: ``bleibt`` ist der KI-Vorschlag, sonst der Eintrag mit den meisten Dokumenten.
+    Vorausgewählt (zum Zusammenführen) sind alle Einträge nur bei Urteil „gleich“; sonst keiner,
+    damit nichts ohne eigene Entscheidung in die Rückfrage geht.
+    """
+    groups: list[dict] = []
+    for g in sort_groups(run.groups, by_id):
+        ids = [i for i in g.ids if i in by_id]
+        if len(ids) < 2:
+            continue
+        keep = g.keep_id
+        if keep not in ids:
+            keep = max(ids, key=lambda i: (by_id[i].document_count, -i))
+        groups.append(
+            {
+                "ids": ids,
+                "key": ",".join(map(str, ids)),
+                "verdict": g.verdict,
+                "verdict_label": MERGE_VERDICT_LABELS.get(g.verdict, MERGE_VERDICT_LABELS[None]),
+                "confidence": round(g.confidence * 100) if g.confidence is not None else None,
+                "reason": g.reason,
+                "source": g.source,
+                "keep": keep,
+                "documents": sum(by_id[i].document_count for i in ids),
+                "entries": [
+                    {
+                        "id": i,
+                        "name": by_id[i].name,
+                        "count": by_id[i].document_count,
+                        "checked": g.verdict == "gleich",
+                    }
+                    for i in ids
+                ],
+            }
+        )
+    return groups
+
+
+async def _merge_context(
+    request: Request, *, notice: str | None = None, error: str | None = None
+) -> dict:
+    service = _merge_service(request)
+    run = service.last_run()
+    groups: list[dict] = []
+    load_error = None
+    if run is not None:
+        try:
+            by_id = await service.entries()
+            # Veraltete IDs aus der gespeicherten Suche zählen bei „kein Duplikat“ nicht mit.
+            run = service.last_run(set(by_id)) or run
+            groups = _merge_groups(run, by_id)
+        except MergeError as exc:
+            load_error = _merge_error_text(exc)
+    return {
+        "run": run,
+        "ai_note": _MERGE_AI_NOTES.get(run.ai_status or "") if run else None,
+        "groups": groups,
+        "load_error": load_error,
+        "merges": await service.merges_overview(),
+        "rejections": service.rejections(),
+        "notice": notice,
+        "error": error,
+        "merge_base": MERGE_BASE,
+    }
+
+
+async def _merge_page(
+    request: Request, *, notice: str | None = None, error: str | None = None, status: int = 200
+) -> Response:
+    ctx = await _merge_context(request, notice=notice, error=error)
+    return templates.TemplateResponse(request, "correspondents_merge.html", ctx, status_code=status)
+
+
+async def _merge_failed(request: Request, exc: MergeError) -> Response:
+    return await _merge_page(
+        request, error=_merge_error_text(exc), status=_MERGE_ERROR_STATUS.get(exc.kind, 502)
+    )
+
+
+@app.get(MERGE_BASE, response_class=HTMLResponse)
+async def correspondents_merge(
+    request: Request,
+    ergebnis: str | None = Query(None),
+    id: str | None = Query(None),
+):
+    if (off := _view_off(request)) is not None:
+        return off
+    return await _merge_page(request, notice=_merge_notice(request, ergebnis, id))
+
+
+@app.post(MERGE_BASE + "/suchen")
+async def correspondents_merge_search(request: Request):
+    if (off := _view_off(request)) is not None:
+        return off
+    try:
+        await _merge_service(request).search(_acting_user(request))
+    except MergeError as exc:
+        return await _merge_failed(request, exc)
+    return RedirectResponse(f"{MERGE_BASE}?ergebnis=suche", status_code=303)
+
+
+@app.get(MERGE_BASE + "/zusammenfuehren", response_class=HTMLResponse)
+async def correspondents_merge_confirm(
+    request: Request,
+    target: str | None = Query(None),
+    source: Annotated[list[str] | None, Query()] = None,
+):
+    """Rückfrage mit frischen Zahlen und den Zuordnungsregeln der wegfallenden Einträge."""
+    if (off := _view_off(request)) is not None:
+        return off
+    target_id = _int_or_none(target) or 0
+    try:
+        preview = await _merge_service(request).preview(
+            target_id, _without(_int_list(source or []), target_id)
+        )
+    except MergeError as exc:
+        return await _merge_failed(request, exc)
+    return templates.TemplateResponse(
+        request,
+        "correspondents_merge_confirm.html",
+        {"preview": preview, "merge_base": MERGE_BASE, "superuser_message": SUPERUSER_MESSAGE},
+    )
+
+
+@app.post(MERGE_BASE + "/zusammenfuehren")
+async def correspondents_merge_run(
+    request: Request,
+    target: str = Form(""),
+    source: Annotated[list[str] | None, Form()] = None,
+    bestaetigt: str = Form(""),
+):
+    """Führt zusammen. Ohne ``bestaetigt=1`` geht es zurück zur Rückfrage, nichts ändert sich."""
+    if (off := _view_off(request)) is not None:
+        return off
+    target_id = _int_or_none(target) or 0
+    sources = _without(_int_list(source or []), target_id)
+    if not _truthy(bestaetigt):
+        query = urlencode([("target", str(target_id)), *(("source", str(s)) for s in sources)])
+        return RedirectResponse(f"{MERGE_BASE}/zusammenfuehren?{query}", status_code=303)
+    try:
+        record = await _merge_service(request).merge(target_id, sources, _acting_user(request))
+    except MergeError as exc:
+        return await _merge_failed(request, exc)
+    return RedirectResponse(
+        f"{MERGE_BASE}?ergebnis=zusammengefuehrt&id={record.id}", status_code=303
+    )
+
+
+@app.post(MERGE_BASE + "/ablehnen")
+async def correspondents_merge_reject(
+    request: Request, gruppe: Annotated[list[str] | None, Form()] = None
+):
+    """Markiert eine Gruppe als „kein Duplikat“ (Namen kommen frisch aus Paperless)."""
+    if (off := _view_off(request)) is not None:
+        return off
+    ids = sorted(set(_int_list(gruppe or [])))
+    if len(ids) < 2:
+        return HTMLResponse("Eine Gruppe hat mindestens zwei Einträge", status_code=422)
+    service = _merge_service(request)
+    try:
+        by_id = await service.entries()
+    except MergeError:
+        by_id = {}
+    names = [by_id[i].name if i in by_id else f"#{i}" for i in ids]
+    service.reject(ids, names, _acting_user(request))
+    return RedirectResponse(f"{MERGE_BASE}?ergebnis=abgelehnt", status_code=303)
+
+
+@app.post(MERGE_BASE + "/ablehnungen/{key}/zuruecknehmen")
+async def correspondents_merge_unreject(request: Request, key: str):
+    if (off := _view_off(request)) is not None:
+        return off
+    if not _merge_service(request).unreject(key):
+        return HTMLResponse("Nicht gefunden", status_code=404)
+    return RedirectResponse(f"{MERGE_BASE}?ergebnis=zurueckgenommen", status_code=303)
+
+
+@app.post(MERGE_BASE + "/protokoll/{merge_id:int}/rueckgaengig")
+async def correspondents_merge_undo(request: Request, merge_id: int):
+    if (off := _view_off(request)) is not None:
+        return off
+    try:
+        await _merge_service(request).undo(merge_id, _acting_user(request))
+    except MergeError as exc:
+        return await _merge_failed(request, exc)
+    return RedirectResponse(f"{MERGE_BASE}?ergebnis=rueckgaengig&id={merge_id}", status_code=303)
 
 
 @app.get("/events")

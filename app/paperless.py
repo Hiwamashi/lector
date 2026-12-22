@@ -471,6 +471,15 @@ class PaperlessClient:
 
     # ---- Korrespondenten zusammenführen (Change korrespondenten-zusammenfuehren) ----
 
+    async def is_superuser(self) -> bool:
+        """Ob der Paperless-Nutzer des Tokens Superuser ist (`GET /api/ui_settings/`, Feld
+        `user.is_superuser`; Paperless-ngx 3.6.2)."""
+        resp = await self._client.get("/api/ui_settings/")
+        resp.raise_for_status()
+        data = resp.json()
+        user = data.get("user") if isinstance(data, dict) else None
+        return isinstance(user, dict) and user.get("is_superuser") is True
+
     async def list_correspondents_full(self) -> list[dict]:
         """Alle Korrespondenten mit Dokumentzahl, Zuordnungseinstellungen und Berechtigungen."""
         return await self._paged("/api/correspondents/", {"full_perms": "true", "page_size": 500})
