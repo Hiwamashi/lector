@@ -39,12 +39,16 @@ Dienste auskommen.
 
 ### Requirement: KI-Bewertung der Kandidaten
 
-Ist die KI-Bewertung eingeschaltet (ohne Angabe ist sie an, sobald ein Anthropic-Schlüssel
-konfiguriert ist), MUSS Lector die Namen und Dokumentzahlen aller Korrespondenten
+Ist die KI-Bewertung eingeschaltet, MUSS Lector die Namen und Dokumentzahlen aller Korrespondenten
 an die Anthropic-API senden. Die KI MUSS weitere Gruppen vorschlagen dürfen und jede Gruppe als
 „dieselbe Organisation“, „verschieden“ oder „unsicher“ bewerten, mit kurzer Begründung und einem
 Vorschlag, welcher Name bleibt. Die KI DARF NICHT selbst zusammenführen. Schlägt der Aufruf fehl,
 MUSS Lector die Gruppen aus dem Namensvergleich zeigen und den Fehler nennen.
+
+#### Scenario: Eingeschaltet ohne ausdrückliche Angabe
+
+- **WHEN** ein Anthropic-Schlüssel konfiguriert ist und der Schalter für die KI-Bewertung fehlt
+- **THEN** ist die KI-Bewertung eingeschaltet
 
 #### Scenario: Unterschiedliche Schreibweise ohne gemeinsamen Wortlaut
 
