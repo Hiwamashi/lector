@@ -266,6 +266,47 @@ def _parse_match(row: sqlite3.Row) -> InvoiceVoucherMatch:
     )
 
 
+@dataclass
+class CorrespondentMerge:
+    """Protokolleintrag einer Zusammenführung (Tabelle ``correspondent_merges``)."""
+
+    id: int
+    created_at: str
+    user: str | None
+    target_id: int
+    target_name: str
+    # Einstellungen der wegfallenden Einträge: [{id, name, settings, deleted}, ...].
+    sources: list[dict]
+    # {Quell-ID (als Text): [Paperless-Dokument-IDs]}, vor dem Umhängen gespeichert.
+    moved: dict[str, list[int]]
+    status: str  # laeuft | fertig | teilweise | rueckgaengig
+    error: str | None
+    undone_at: str | None
+    undo_result: dict | None
+
+
+def _row_to_merge(row: sqlite3.Row) -> CorrespondentMerge:
+    undo = row["undo_result_json"]
+    return CorrespondentMerge(
+        id=row["id"],
+        created_at=row["created_at"],
+        user=row["user"],
+        target_id=row["target_id"],
+        target_name=row["target_name"],
+        sources=json.loads(row["sources_json"]),
+        moved={k: [int(i) for i in v] for k, v in json.loads(row["moved_json"]).items()},
+        status=row["status"],
+        error=row["error"],
+        undone_at=row["undone_at"],
+        undo_result=json.loads(undo) if undo else None,
+    )
+
+
+def correspondent_group_key(ids: list[int]) -> str:
+    """Schlüssel einer Korrespondenten-Gruppe: aufsteigend sortierte IDs, kommagetrennt."""
+    return ",".join(str(i) for i in sorted(set(ids)))
+
+
 class Repository:
     def __init__(self, db_path: Path, notifier: Callable[[str], None] | None = None) -> None:
         self._conn = connect(db_path)
@@ -1703,3 +1744,199 @@ class Repository:
         if changed:
             self._notify_invoice(invoice_id)
         return changed
+
+    # ---- Korrespondenten zusammenführen (Change korrespondenten-zusammenfuehren) ----
+
+    def rename_invoice_correspondents(
+        self, paperless_ids: list[int], name: str, *, old_names: list[str] | None = None
+    ) -> int:
+        """Setzt ``paperless_invoices.correspondent`` auf ``name``.
+
+        Betroffen sind die Rechnungen der genannten Paperless-Dokumente und zusätzlich alle
+        Zeilen, die noch einen der ``old_names`` tragen (veralteter Sync-Stand). Rückgabe:
+        Zahl geänderter Zeilen.
+        """
+        changed: list[int] = []
+        with self._lock:
+            try:
+                targets: set[int] = set()
+                for start in range(0, len(paperless_ids), 500):
+                    chunk = paperless_ids[start : start + 500]
+                    marks = ",".join("?" * len(chunk))
+                    targets.update(
+                        r["id"]
+                        for r in self._conn.execute(
+                            "SELECT id FROM paperless_invoices "
+                            f"WHERE paperless_id IN ({marks}) "
+                            "AND (correspondent IS NULL OR correspondent != ?)",
+                            (*chunk, name),
+                        )
+                    )
+                for old in old_names or []:
+                    if old == name:
+                        continue
+                    targets.update(
+                        r["id"]
+                        for r in self._conn.execute(
+                            "SELECT id FROM paperless_invoices WHERE correspondent = ?", (old,)
+                        )
+                    )
+                changed = sorted(targets)
+                for invoice_id in changed:
+                    self._conn.execute(
+                        "UPDATE paperless_invoices SET correspondent = ? WHERE id = ?",
+                        (name, invoice_id),
+                    )
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+        for invoice_id in changed:
+            self._notify_invoice(invoice_id)
+        return len(changed)
+
+    def store_candidate_run(
+        self, groups_json: str, ai_status: str | None, ai_error: str | None
+    ) -> None:
+        """Speichert das Ergebnis der letzten Kandidatensuche (eine Zeile, ersetzt die alte)."""
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO correspondent_candidate_runs "
+                "(id, created_at, groups_json, ai_status, ai_error) VALUES (1, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET created_at = excluded.created_at, "
+                "groups_json = excluded.groups_json, ai_status = excluded.ai_status, "
+                "ai_error = excluded.ai_error",
+                (_ts(), groups_json, ai_status, ai_error),
+            )
+            self._conn.commit()
+
+    def get_candidate_run(self) -> dict | None:
+        """Letzte Kandidatensuche (``created_at``, ``groups_json``, ``ai_status``, ``ai_error``)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT created_at, groups_json, ai_status, ai_error "
+                "FROM correspondent_candidate_runs WHERE id = 1"
+            ).fetchone()
+        return dict(row) if row else None
+
+    def create_correspondent_merge(
+        self, user: str | None, target_id: int, target_name: str, sources: list[dict]
+    ) -> int:
+        """Legt einen Protokolleintrag mit Status ``laeuft`` an; Rückgabe: seine ID."""
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO correspondent_merges "
+                "(created_at, user, target_id, target_name, sources_json, status) "
+                "VALUES (?, ?, ?, ?, ?, 'laeuft')",
+                (_ts(), user, target_id, target_name, json.dumps(sources, ensure_ascii=False)),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def update_correspondent_merge(self, merge_id: int, **fields: object) -> None:
+        """Ändert ``sources``, ``moved`` (JSON), ``status`` und/oder ``error`` eines Eintrags."""
+        columns = {
+            "sources": "sources_json",
+            "moved": "moved_json",
+            "status": "status",
+            "error": "error",
+        }
+        unknown = set(fields) - set(columns)
+        if unknown:
+            raise ValueError(f"Unbekannte Felder: {sorted(unknown)}")
+        if not fields:
+            return
+        assigns, values = [], []
+        for key, value in fields.items():
+            assigns.append(f"{columns[key]} = ?")
+            values.append(
+                json.dumps(value, ensure_ascii=False) if key in ("sources", "moved") else value
+            )
+        with self._lock:
+            self._conn.execute(
+                f"UPDATE correspondent_merges SET {', '.join(assigns)} WHERE id = ?",
+                (*values, merge_id),
+            )
+            self._conn.commit()
+
+    def claim_correspondent_undo(self, merge_id: int) -> str | None:
+        """Setzt einen ``fertig``/``teilweise``-Eintrag atomar auf ``laeuft``.
+
+        Rückgabe: der bisherige Status, oder ``None``, wenn der Eintrag fehlt oder nicht
+        rückgängig zu machen ist (schon ``rueckgaengig`` oder ``laeuft``).
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT status FROM correspondent_merges WHERE id = ?", (merge_id,)
+            ).fetchone()
+            if row is None or row["status"] not in ("fertig", "teilweise"):
+                return None
+            self._conn.execute(
+                "UPDATE correspondent_merges SET status = 'laeuft' WHERE id = ?", (merge_id,)
+            )
+            self._conn.commit()
+            return str(row["status"])
+
+    def finish_correspondent_undo(self, merge_id: int, result: dict) -> None:
+        """Markiert den Eintrag als ``rueckgaengig`` und speichert das Ergebnis."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE correspondent_merges SET status = 'rueckgaengig', undone_at = ?, "
+                "undo_result_json = ? WHERE id = ?",
+                (_ts(), json.dumps(result, ensure_ascii=False), merge_id),
+            )
+            self._conn.commit()
+
+    def get_correspondent_merge(self, merge_id: int) -> CorrespondentMerge | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM correspondent_merges WHERE id = ?", (merge_id,)
+            ).fetchone()
+        return _row_to_merge(row) if row else None
+
+    def list_correspondent_merges(self, limit: int = 50) -> list[CorrespondentMerge]:
+        """Die jüngsten Zusammenführungen, neueste zuerst."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM correspondent_merges ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [_row_to_merge(r) for r in rows]
+
+    def add_not_duplicate(self, ids: list[int], names: list[str], user: str | None) -> str:
+        """Merkt eine Gruppe als „kein Duplikat“; Rückgabe: ihr Schlüssel."""
+        key = correspondent_group_key(ids)
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO correspondent_not_duplicates (key, names_json, created_at, user) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
+                "names_json = excluded.names_json, user = excluded.user",
+                (key, json.dumps(names, ensure_ascii=False), _ts(), user),
+            )
+            self._conn.commit()
+        return key
+
+    def remove_not_duplicate(self, key: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM correspondent_not_duplicates WHERE key = ?", (key,)
+            )
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def list_not_duplicates(self) -> list[dict]:
+        """Abgelehnte Gruppen (key, ids, names, created_at, user), neueste zuerst."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT key, names_json, created_at, user FROM correspondent_not_duplicates "
+                "ORDER BY created_at DESC, key"
+            ).fetchall()
+        return [
+            {
+                "key": r["key"],
+                "ids": [int(i) for i in r["key"].split(",") if i],
+                "names": json.loads(r["names_json"]),
+                "created_at": r["created_at"],
+                "user": r["user"],
+            }
+            for r in rows
+        ]

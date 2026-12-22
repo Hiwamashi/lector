@@ -783,3 +783,36 @@ def test_sevdesk_konto_mit_nichtziffern_wird_beanstandet(tmp_path, wert):
     problems = validate_settings(_sevdesk_settings(tmp_path, SEVDESK_ACCOUNT_DATEV_ID=wert))
     assert len(problems) == 1
     assert "SEVDESK_ACCOUNT_DATEV_ID" in problems[0]
+
+
+def test_korrespondenten_ki_ohne_angabe_folgt_dem_schluessel():
+    assert Settings(_env_file=None, ANTHROPIC_API_KEY="sk-ant-x").correspondent_llm_enabled is True
+    assert Settings(_env_file=None, ANTHROPIC_API_KEY="").correspondent_llm_enabled is False
+
+
+def test_korrespondenten_ki_false_schaltet_ab():
+    s = Settings(_env_file=None, ANTHROPIC_API_KEY="sk-ant-x", FEATURE_CORRESPONDENT_LLM="false")
+    assert s.correspondent_llm_enabled is False
+
+
+def test_korrespondenten_ki_modell_standard_wie_empfaenger():
+    s = Settings(_env_file=None)
+    assert s.correspondent_llm_model == s.recipient_llm_model
+    assert Settings(_env_file=None, CORRESPONDENT_LLM_MODEL="m").correspondent_llm_model == "m"
+
+
+def test_validate_settings_korrespondenten_ki_true_ohne_schluessel_wird_beanstandet(tmp_path):
+    s = _vollstaendige_documentai_settings(
+        tmp_path, FEATURE_CORRESPONDENT_LLM=True, ANTHROPIC_API_KEY=""
+    )
+    problems = validate_settings(s)
+    assert len(problems) == 1
+    assert "ANTHROPIC_API_KEY" in problems[0] and "FEATURE_CORRESPONDENT_LLM" in problems[0]
+
+
+def test_validate_settings_korrespondenten_ki_ohne_angabe_ohne_schluessel_ist_gueltig(tmp_path):
+    assert validate_settings(_vollstaendige_documentai_settings(tmp_path)) == []
+    s = _vollstaendige_documentai_settings(
+        tmp_path, FEATURE_CORRESPONDENT_LLM=False, ANTHROPIC_API_KEY=""
+    )
+    assert validate_settings(s) == []

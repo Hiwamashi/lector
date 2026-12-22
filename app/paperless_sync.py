@@ -1297,6 +1297,12 @@ class PaperlessSync:
                 self._name_misses[(kind, i)] = loaded
         return mapping
 
+    def clear_correspondent_names(self) -> None:
+        """Verwirft die zwischengespeicherte Korrespondenten-Namensliste (nach Zusammenführen)."""
+        self._name_cache.pop("correspondent", None)
+        for key in [k for k in self._name_misses if k[0] == "correspondent"]:
+            del self._name_misses[key]
+
     async def master_data(self) -> dict[str, list[tuple[int, str]]]:
         """Korrespondenten, Dokumenttypen und Tags als ``[(id, name)]``, nach Namen sortiert
         (aus dem Zwischenspeicher der Namenslisten, siehe ``_names``)."""
