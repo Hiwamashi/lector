@@ -43,13 +43,13 @@ Prüfbefehle: `uv run pytest -q -p no:cacheprovider` (gezielt, ganze Suite am En
 
 ## 4. Weboberfläche und Doku (D8)
 
-- [ ] 4.1 Routen nach D8, Weiterleitung der alten Adressen, Rückgängig nur unter der eigenen Art.
+- [x] 4.1 Routen nach D8, Weiterleitung der alten Adressen, Rückgängig nur unter der eigenen Art.
   Prüfen: Tests in `tests/test_korrespondenten_web.py` (angepasst auf die neuen Pfade, alte Pfade
   als Weiterleitung) und neue Tests für Dokumenttypen und Tags.
 - [ ] 4.2 Templates mit Reitern, Kennzeichnung geschützter Einträge, Farbe, Ober-Tag und Posteingang
   bei Tags, Hinweise in der Rückfrage. Link im Archiv umbenannt. Prüfen: Sichtprüfung nach dem
   Rollout bei 1440 und 390 px, hell und dunkel. HTML-Tests für Kennzeichnung und Hinweise.
-- [ ] 4.3 Doku aktualisieren:
+- [x] 4.3 Doku aktualisieren:
   - `korrespondenten-zusammenfuehren.md` zu `stammdaten-zusammenfuehren.md` erweitern, alter
     Name als kurzer Verweis.
   - `metadaten-pflege.md`, `PRODUCT.md` und `CLAUDE.md` mit der neuen Grenze.

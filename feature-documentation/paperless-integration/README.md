@@ -55,7 +55,7 @@ Rechnungen `queued`. Die Prüfungen laufen in beiden Wegen gleich (siehe
 | [empfaenger-zuordnung.md](empfaenger-zuordnung.md) | Empfänger pro Dokument (select-Feld) + KI-Vorschlag inkl. IT-Wahrscheinlichkeit (`app/recipient_llm.py`) |
 | [archiv.md](archiv.md) | `app/main.py` (Routen `/archiv`, `/fragment/archiv`), `app/paperless_sync.py` (`list_archive`), `app/paperless.py` (`search_documents` mit Filtern), `app/templates/archive.html` | Archiv: alle Paperless-Dokumente mit Suche, Filtern, Sortierung, Seiten und Seitenleiste, lesend |
 $1| [metadaten-pflege.md](metadaten-pflege.md) | `app/paperless_sync.py` (`save_metadata`, `add_note`, `delete_note`, `delete_document`), `app/paperless.py` (`patch_document`, Anlegen und Löschen), `app/repository.py` (`forget_paperless_document`), Routen unter `/paperless/{id}/…` | Bearbeiten von Titel, Datum, Korrespondent, Dokumenttyp, Tags, ASN und Notizen in der Dokumentansicht, Löschen in den Papierkorb |
-| [korrespondenten-zusammenfuehren.md](korrespondenten-zusammenfuehren.md) | `app/correspondent_merge.py`, `app/correspondent_candidates.py`, `app/correspondent_llm.py`, `app/paperless.py` (Korrespondenten lesen, Sammeländerung, Anlegen und Löschen), `app/repository.py`, Routen unter `/archiv/korrespondenten` | Korrespondenten in Lector zusammenführen: Kandidaten (Namensvergleich, KI-Bewertung), Rückfrage, Protokoll, Rückgängig, Merkliste „kein Duplikat“ |
+| [stammdaten-zusammenfuehren.md](stammdaten-zusammenfuehren.md) | `app/masterdata_merge.py`, `app/masterdata_candidates.py`, `app/masterdata_llm.py`, `app/masterdata_kinds.py` (Weiterleitungen `app/correspondent_*.py`), `app/paperless.py`, `app/repository.py`, Routen unter `/archiv/stammdaten` | Korrespondenten, Dokumenttypen und Tags in Lector zusammenführen: Kandidaten (Namensvergleich, KI-Bewertung), Rückfrage, Protokoll, Rückgängig, Merkliste „kein Duplikat“, geschützte Einträge und Tag-Regeln |
 | [scan-verknuepfung.md](scan-verknuepfung.md) | `app/paperless_link.py` (Job), `app/paperless.py` (`find_documents`), `app/pipeline.py` (`mark_consumed`), `app/main.py` (`/documents/{id}/original`, `_document_context`), `app/worker.py` (Task `paperless-link`) | Verknüpfung Lector-Vorgang ↔ Paperless-Dokument über die SHA-256-Prüfsumme, Altbestand über Dateinamen, Original-Vorschau, Vorgangsleiste, Filter „Nicht in Paperless“ |
 
 Die Scan-Verknüpfung gehört nicht zum entkoppelten Rechnungsfeature. Ihr Ablageteil hängt an der
@@ -98,7 +98,7 @@ Tabellen in `app/db.py`:
 - `invoice_voucher_matches` — Zuordnung Rechnung ↔ Beleg mit Art (`id`, `similar`, `confirmed`,
   `rejected`) und Score.
 - `sevdesk_sync_state` — Stand des letzten Belegabrufs (genau eine Zeile).
-- `correspondent_candidate_runs`, `correspondent_merges`, `correspondent_not_duplicates` — Korrespondenten zusammenführen (letzte Suche, Protokoll, abgelehnte Gruppen). Siehe [korrespondenten-zusammenfuehren.md](korrespondenten-zusammenfuehren.md#datenhaltung).
+- `correspondent_merges`, `correspondent_not_duplicates` (je Spalte `kind`) und `masterdata_candidate_runs` (letzte Suche je Art) — Stammdaten zusammenführen. Siehe [stammdaten-zusammenfuehren.md](stammdaten-zusammenfuehren.md#datenhaltung).
 - Spalten an `documents` — Verknüpfung mit dem Paperless-Dokument (`paperless_id`, `paperless_link`,
   `output_hash`, `original_path`, `consumed_at`, `paperless_checked_at`). Siehe
   [scan-verknuepfung.md](scan-verknuepfung.md#datenmodell).

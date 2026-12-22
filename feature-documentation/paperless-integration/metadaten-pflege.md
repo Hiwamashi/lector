@@ -15,7 +15,7 @@ Aufbauend auf der lesenden Dokumentansicht ([dokumentansicht.md](dokumentansicht
 Nicht Teil dieses Features:
 
 - Custom Fields außer Lectors eigenen Feldern (Empfänger, Rechnungsfelder). Sie bleiben lesend.
-- Umbenennen und Löschen von Stammdaten (Korrespondenten, Dokumenttypen, Tags) sowie das Zusammenführen von Tags und Dokumenttypen. Korrespondenten lassen sich seit `korrespondenten-zusammenfuehren` in Lector zusammenführen, siehe [korrespondenten-zusammenfuehren.md](korrespondenten-zusammenfuehren.md).
+- Umbenennen von Stammdaten (Korrespondenten, Dokumenttypen, Tags). Gelöscht wird in Lector nur als letzter Schritt eines Zusammenführens. Korrespondenten, Dokumenttypen und Tags lassen sich seit `stammdaten-zusammenfuehren` in Lector zusammenführen, siehe [stammdaten-zusammenfuehren.md](stammdaten-zusammenfuehren.md).
 - Regeln, Berechtigungen und Eigentümer von Dokumenten.
 - Mehrfachbearbeitung mehrerer Dokumente auf einmal.
 - Ein eigenes Änderungsprotokoll in Lector. Paperless führt den Verlauf selbst.
@@ -101,7 +101,7 @@ Die Funktion schreibt mit dem Dienst-Token. Dafür braucht es in Paperless Schre
 - Dokumente: `PATCH /api/documents/{id}/` und `DELETE /api/documents/{id}/`
 - Notizen: Hinzufügen und `DELETE /api/documents/{id}/notes/?id=…`
 - Korrespondenten, Dokumenttypen und Tags: Anlegen über `POST`
-- Für das Zusammenführen von Korrespondenten zusätzlich: Sammeländerung der Dokumente (`POST /api/documents/bulk_edit/`) und Löschen von Korrespondenten (`DELETE /api/correspondents/{id}/`), siehe [korrespondenten-zusammenfuehren.md](korrespondenten-zusammenfuehren.md)
+- Für das Zusammenführen zusätzlich: Sammeländerung der Dokumente (`POST /api/documents/bulk_edit/`) und Löschen des wegfallenden Eintrags (`DELETE /api/{correspondents|document_types|tags}/{id}/`), siehe [stammdaten-zusammenfuehren.md](stammdaten-zusammenfuehren.md)
 
 In Paperless erscheint der Token-Nutzer als Urheber der Änderung.
 
@@ -135,7 +135,7 @@ Bei `AUTH_MODE=none` kann jeder, der die Oberfläche im LAN erreicht, Dokumente 
 ## Grenzen
 
 - Lector ändert keine Custom Fields außer Lectors eigenen Feldern.
-- Lector benennt Stammdaten nicht um und löscht sie nicht. Zusammengeführt werden nur Korrespondenten (siehe [korrespondenten-zusammenfuehren.md](korrespondenten-zusammenfuehren.md)); Tags und Dokumenttypen führt Lector nicht zusammen.
+- Lector benennt Stammdaten nicht um. Gelöscht wird nur als Teil eines Zusammenführens, für Korrespondenten, Dokumenttypen und Tags (siehe [stammdaten-zusammenfuehren.md](stammdaten-zusammenfuehren.md)).
 - Neue Stammdaten entstehen ohne Zuordnung. Paperless ordnet sie nicht automatisch Dokumenten zu, und Lector tut das ebenfalls nicht. Die Zuordnung pflegt man in Paperless oder von Hand in Lector.
 - Ein gelöschtes Dokument bleibt im Papierkorb von Paperless, bis Paperless es endgültig entfernt. Lector hat darauf keinen Einfluss.
 - Ein Änderungskonflikt entsteht nur, wenn jemand zwischen Öffnen und Speichern in Paperless ändert. Eine Änderung in Paperless wird also nicht laufend übernommen.

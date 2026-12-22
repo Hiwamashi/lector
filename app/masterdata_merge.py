@@ -459,8 +459,11 @@ class MasterdataMergeService:
         async with self._client_factory() as client:
             current = await self._read(client, k)
             superuser = await self._is_superuser(client)
-        self._require(current, target_id, sources)
-        self._validate(k, current, target_id, sources)
+            self._require(current, target_id, sources)
+            self._validate(k, current, target_id, sources)
+            overlap = (
+                await self._tag_overlap(client, k, target_id, sources) if k.tracks_target else 0
+            )
         target = self._entry(current[target_id], k, current)
         entries = [self._entry(current[i], k, current) for i in sources]
         notes: list[str] = []
@@ -473,6 +476,10 @@ class MasterdataMergeService:
                     "umgehängten Dokumenten mit an."
                 )
         move = sum(e.document_count for e in entries)
+        if k.tracks_target:
+            # Tags: Ein Dokument mit mehreren Quellen oder schon mit dem bleibenden Tag zählt
+            # nur einmal (overlap = Doppelzählungen), sonst stimmt "danach" nicht.
+            move -= overlap
         return MergePreview(
             target=target,
             sources=entries,
@@ -482,6 +489,29 @@ class MasterdataMergeService:
             kind=k.key,
             notes=notes,
         )
+
+    async def items(self, kind: MasterKind | str = CORRESPONDENT) -> dict[int, dict]:
+        """Alle Einträge der Art frisch aus Paperless mit allen Feldern (ID -> Eintrag)."""
+        k = get_kind(kind)
+        async with self._client_factory() as client:
+            return await self._read(client, k)
+
+    async def _tag_overlap(
+        self, client: PaperlessClient, kind: MasterKind, target_id: int, sources: list[int]
+    ) -> int:
+        """Anzahl der Dokumentzählungen, die bei Tags doppelt anfallen: Summe der Quell-Zähler
+        minus die Dokumente, die dem bleibenden Tag tatsächlich neu zugeordnet werden."""
+        try:
+            union: set[int] = set()
+            total = 0
+            for i in sources:
+                ids = await client.document_ids_for(kind, i)
+                total += len(ids)
+                union.update(ids)
+            had = await client.document_ids_with(kind, target_id, sorted(union)) if union else []
+        except _PAPERLESS_ERRORS as exc:
+            raise _fail(exc, "Dokumente der Tags lesen") from exc
+        return total - (len(union) - len(set(had)))
 
     async def entries(self, kind: MasterKind | str = CORRESPONDENT) -> dict[int, CorrEntry]:
         """Alle Einträge der Art frisch aus Paperless (ID -> Name und Dokumentzahl)."""

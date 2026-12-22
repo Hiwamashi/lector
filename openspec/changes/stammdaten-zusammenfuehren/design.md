@@ -160,5 +160,12 @@ bräuchte und nichts gewinnt.
 - Spalte `kind` und neue Tabelle entstehen beim Start. Der bestehende Suchlauf wird übernommen, das
   Protokoll behält seine Einträge als `correspondent`.
 - Ausrollen über PR, Image und Komodo.
-- Rollback: älteres Image. Die zusätzliche Spalte und Tabelle stören die ältere Version nicht.
-  Zusammenführungen von Tags und Dokumenttypen kann sie aber nicht rückgängig machen.
+- Rollback: älteres Image. Die Spalte `kind` und die neue Tabelle allein stören die ältere Version
+  nicht. Sobald aber Tags oder Dokumenttypen zusammengeführt oder abgelehnt wurden, stolpert sie:
+  - Die alte Merkliste liest Schlüssel mit Präfix (`tag:3,5`) nicht.
+  - Das alte Protokoll zeigt Einträge aller Arten unter Korrespondenten.
+
+  Vor einem Rollback deshalb in SQLite die Zeilen mit `kind <> 'correspondent'` aus
+  `correspondent_merges` und `correspondent_not_duplicates` sichern und löschen.
+- Nach einem Rollback und erneutem Update zeigt der Bereich Korrespondenten den Suchlauf von vor dem
+  Rollback, weil die Übernahme einen vorhandenen Lauf nicht überschreibt. Eine neue Suche behebt das.
