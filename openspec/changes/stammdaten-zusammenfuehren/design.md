@@ -64,7 +64,17 @@ Dienstes, weil Fehlerbehandlung und Rückgängig dreifach zu pflegen wären.
   - Beide laufen asynchron wie `set_correspondent`, Lector wartet auf den Auftrag.
 - Löschen wie bisher über `DELETE /api/<pfad>/{id}/`.
 
-Aufgabe 1.1 bestätigt Feldnamen (Ober-Tag, Farbe, Posteingang) und Parameter im Quelltext 3.6.2.
+**Befund 1.1 (Quelltext v3.6.2):**
+
+- `TagSerializer` liefert `id`, `name`, `color`, `match`, `matching_algorithm`, `is_insensitive`,
+  `is_inbox_tag`, `document_count`, `owner`, `permissions` sowie `parent` (ID des Ober-Tags,
+  schreibbar, `null` erlaubt) und `children` (verschachtelte Tag-Objekte). Die Liste
+  `/api/tags/` enthält alle Tags, nicht nur die obersten. Unter-Tags erkennt Lector an einer
+  nicht leeren `children`-Liste oder daran, dass ein anderes Tag `parent` auf dieses Tag setzt.
+- `DocumentTypeSerializer` liefert dieselben Felder wie Korrespondenten.
+- `modify_tags` verlangt beide Parameter `add_tags` und `remove_tags` (Listen von IDs, auch
+  leer). `set_document_type` verlangt `document_type` (ID oder `null`).
+- Dokumentfilter: `document_type__id`, `tags__id` (exakt) und `tags__id__all`.
 
 **D3 – Tags zusammenführen.** Je wegfallendem Tag protokolliert Lector vor dem Ändern:
 

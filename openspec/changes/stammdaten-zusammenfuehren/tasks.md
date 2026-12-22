@@ -5,7 +5,7 @@ Prüfbefehle: `uv run pytest -q -p no:cacheprovider` (gezielt, ganze Suite am En
 
 ## 1. Paperless-Zugriff (D2)
 
-- [ ] 1.1 Im Quelltext von Paperless-ngx v3.6.2 klären:
+- [x] 1.1 Im Quelltext von Paperless-ngx v3.6.2 klären:
   - Feldnamen von Tags (Ober-Tag, Farbe, `is_inbox_tag`, Kinder) und Dokumenttypen in Lesen und
     Anlegen.
   - Parameter von `set_document_type` und `modify_tags`.
