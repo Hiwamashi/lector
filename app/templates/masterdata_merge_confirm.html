@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% macro entry_extra(e) %}{% if e.details %}{% if e.details.color|safe_color %}<span class="merge-dot" style="background-color: {{ e.details.color|safe_color }}" aria-hidden="true"></span> {% endif %}{% if e.details.parent %}<span class="muted">Ober-Tag „{{ e.details.parent|one_line }}“</span> {% endif %}{% if e.details.inbox %}<span class="badge badge--inbox">Posteingang</span> {% endif %}{% endif %}{% if e.protected %}<span class="badge badge--lector" title="{{ e.protected_reason }}">von Lector verwendet</span> {% endif %}{% endmacro %}
 {% block title %}Zusammenführen bestätigen — Lector{% endblock %}
 {% block content %}
 <div class="merge-page">
@@ -7,26 +8,34 @@
   <a class="link" href="{{ merge_base }}">← Zurück zur Auswahl</a>
 </div>
 
-<p>Der Name <strong>„{{ preview.target.name }}“</strong> bleibt
+<p>Der Name <strong>„{{ preview.target.name|one_line }}“</strong> bleibt
   ({{ preview.target.document_count }} {{ "Dokument" if preview.target.document_count == 1 else "Dokumente" }}).
   Diese Einträge fallen weg:</p>
+{% if preview.target.details or preview.target.protected %}<p class="muted">{{ entry_extra(preview.target) }}</p>{% endif %}
 <ul class="merge-confirm-list" id="merge-sources">
   {% for s in preview.sources %}
-  <li>„{{ s.name }}“ — {{ s.document_count }} {{ "Dokument" if s.document_count == 1 else "Dokumente" }}
-    {% if s.has_rule %}<br /><span class="muted">{{ s.rule_text }}</span>{% endif %}</li>
+  <li>„{{ s.name|one_line }}“ — {{ s.document_count }} {{ "Dokument" if s.document_count == 1 else "Dokumente" }}
+    {% if s.has_rule %}<br /><span class="muted">{{ s.rule_text }}</span>{% endif %}
+    {% set extra = entry_extra(s) %}{% if extra|trim %}<br />{{ extra }}{% endif %}</li>
   {% endfor %}
 </ul>
 
 <p>Lector hängt <strong>{{ preview.documents_to_move }}</strong>
-  {{ "Dokument" if preview.documents_to_move == 1 else "Dokumente" }} auf „{{ preview.target.name }}“ um.
+  {{ "Dokument" if preview.documents_to_move == 1 else "Dokumente" }} auf „{{ preview.target.name|one_line }}“ um.
   Danach hat dieser Eintrag {{ preview.target_total_after }}
   {{ "Dokument" if preview.target_total_after == 1 else "Dokumente" }}.</p>
+
+{% if preview.notes %}
+<div class="notice notice--info" id="merge-notes">
+  {% for n in preview.notes %}<p class="notice-text">{{ n|one_line }}</p>{% endfor %}
+</div>
+{% endif %}
 
 <div class="notice notice--blocked">
   <p class="notice-text">Die wegfallenden Einträge werden in Paperless <strong>gelöscht</strong>.</p>
   {% if preview.sources|selectattr("has_rule")|list %}
   <p class="notice-text">Ihre automatische Zuordnung entfällt mit dem Eintrag
-    ({% for s in preview.sources if s.has_rule %}„{{ s.name }}“{% if not loop.last %}, {% endif %}{% endfor %}).</p>
+    ({% for s in preview.sources if s.has_rule %}„{{ s.name|one_line }}“{% if not loop.last %}, {% endif %}{% endfor %}).</p>
   {% endif %}
   <p class="notice-text">Regeln, Workflows, Mail-Regeln und gespeicherte Ansichten in Paperless, die diese
     Einträge nennen, verlieren den Bezug; Lector prüft sie nicht. Das Zusammenführen lässt sich im

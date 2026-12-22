@@ -1305,3 +1305,22 @@ Hinweise:
 - **Abnahme (2026-12-22):** Von Sascha bestätigt: Die Kandidatengruppen ließen sich sinnvoll zusammenführen.
 - **Befund im Bestand:** Einige Korrespondenten-Namen in Paperless enthalten Begründungstext eines KI-Werkzeugs (etwa „ADN Wait, let me reconsider … API“). Lector zeigt sie unverändert; Umbenennen bleibt in Paperless.
 - Der Change ist noch nicht archiviert (`openspec archive korrespondenten-zusammenfuehren -y` nach Gruppe 5).
+
+## Zusatz-Feature: Stammdaten zusammenführen (stammdaten-zusammenfuehren) — umgesetzt, Rollout ausstehend
+
+Lector führt Korrespondenten, Dokumenttypen und Tags zusammen, mit demselben Ablauf wie bei Korrespondenten: Kandidaten per Namensvergleich und optionaler KI-Bewertung, Rückfrage, Protokoll und Rückgängig. Auslöser ist der Befund, dass in Paperless 8 von 85 Tags Begründungstext eines KI-Werkzeugs im Namen tragen. Change: `openspec/changes/stammdaten-zusammenfuehren/`. Doku: `feature-documentation/paperless-integration/stammdaten-zusammenfuehren.md`.
+
+| Gruppe | Inhalt | Status |
+|---|---|---|
+| 1 | Paperless-Zugriff je Art: Einträge mit Einstellungen und Rechten lesen, Sammeländerung mit Warten auf den Paperless-Auftrag, Anlegen und Löschen (D2) | ✅ |
+| 2 | Dienst verallgemeinert: Tabellen mit Spalte `kind` und Übernahme des bisherigen Suchlaufs, geschützte Einträge, Tag-Regeln (Unter-Tags, Posteingang, Ober-Tags), Rückgängig für Tags (D1, D3–D5, D7) | ✅ |
+| 3 | Kandidaten und KI je Art: Namensvergleich ohne Rechtsformen bei Tags und Dokumenttypen, KI-Prompt je Art (D6) | ✅ |
+| 4 | Weboberfläche nach D8 mit Reitern und Weiterleitung der alten Adressen; Doku (D8, Aufgabe 4.3) | ✅ bis auf die Sichtprüfung nach dem Rollout |
+| 5 | Rollout (PR, Image, Komodo), Token-Rechte für Tags und Dokumenttypen prüfen, Abnahme mit dem Nutzer | offen |
+
+Hinweise:
+
+- Erster Anwendungsfall ist die Bereinigung der 8 Tags mit Begründungstext im Namen (Aufgabe 5.2). Vorher ist ein Rückgängig bei einem Tag auszuprobieren.
+- Der Schalter `FEATURE_CORRESPONDENT_LLM` gilt jetzt für alle drei Arten. Es gibt keine neue Variable.
+- Die alte Adresse `/archiv/korrespondenten` soll auf den Bereich Korrespondenten weiterleiten (Teil von Gruppe 4). Im Code ist das noch nicht geprüft.
+- Nach der Abnahme den Change archivieren (`openspec archive stammdaten-zusammenfuehren -y`). Die Aufgaben in `tasks.md` bleiben bis dahin offen.

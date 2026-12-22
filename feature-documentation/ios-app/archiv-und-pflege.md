@@ -117,4 +117,4 @@ Nach einem erfolgreichen Speichern schließt sich das Formular und die Dokumenta
 - **Konflikt:** Felder, die die Person geändert hat, behalten ihre Eingabe; alle übrigen übernehmen den Stand aus Paperless. Gespeichert wird erst beim erneuten Sichern. Das deckt sich mit der Spec („Gleichzeitig in Paperless geändert“), und die Zusammenführung überschreibt eine fremde Änderung in demselben Feld, wie es das Web auch tut.
 - **Löschen:** nur der Papierkorb in Paperless. Eine endgültige Löschung ist nicht Teil der App.
 - **Keine Sammelaktionen**, kein Zwischenspeicher ohne Netz (Nicht-Ziele in `proposal.md`).
-- **Korrespondenten zusammenführen** gehört nicht zu diesem Change (Folgeaufgabe `korrespondenten-zusammenfuehren`).
+- **Stammdaten zusammenführen** gibt es nur im Web (`feature-documentation/paperless-integration/stammdaten-zusammenfuehren.md`); die App bietet es bewusst nicht an.

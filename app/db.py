@@ -212,12 +212,26 @@ CREATE TABLE IF NOT EXISTS correspondent_merges (
     undo_result_json TEXT
 );
 
--- Als „kein Duplikat“ abgelehnte Gruppen; key = aufsteigend sortierte IDs, kommagetrennt.
+-- Als „kein Duplikat“ abgelehnte Gruppen; key = aufsteigend sortierte IDs, kommagetrennt. Bei
+-- Dokumenttypen und Tags steht der Art-Schlüssel davor („tag:3,5“), weil key allein der
+-- Primärschlüssel ist; Korrespondenten behalten den Schlüssel ohne Präfix. Spalte kind: siehe
+-- _MIGRATIONS (Change stammdaten-zusammenfuehren, D7).
 CREATE TABLE IF NOT EXISTS correspondent_not_duplicates (
     key        TEXT PRIMARY KEY,
     names_json TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     user       TEXT
+);
+
+-- Ergebnis der letzten Kandidatensuche je Stammdatenart (Change stammdaten-zusammenfuehren, D7);
+-- löst correspondent_candidate_runs ab, dessen Zeile beim Start als kind = 'correspondent'
+-- übernommen wird.
+CREATE TABLE IF NOT EXISTS masterdata_candidate_runs (
+    kind        TEXT PRIMARY KEY,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    groups_json TEXT NOT NULL,
+    ai_status   TEXT,
+    ai_error    TEXT
 );
 """
 
@@ -256,6 +270,9 @@ _MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     # für bestehende DBs; Sitzungen dieser Herkunft löscht der Start im Modus `oidc`. Das Programm
     # setzt die Herkunft immer ausdrücklich.
     ("web_sessions", "auth_source", "TEXT NOT NULL DEFAULT 'paperless'"),
+    # Stammdatenart von Protokoll und Merkliste (Change stammdaten-zusammenfuehren, D7).
+    ("correspondent_merges", "kind", "TEXT NOT NULL DEFAULT 'correspondent'"),
+    ("correspondent_not_duplicates", "kind", "TEXT NOT NULL DEFAULT 'correspondent'"),
 )
 
 
@@ -279,4 +296,11 @@ def init_db(conn: sqlite3.Connection) -> None:
     _migrate(conn)
     for statement in _POST_MIGRATION_INDEXES:
         conn.execute(statement)
+    # Den bisherigen Suchlauf der Korrespondenten übernehmen (nur, wenn es noch keinen gibt).
+    conn.execute(
+        "INSERT OR IGNORE INTO masterdata_candidate_runs "
+        "(kind, created_at, groups_json, ai_status, ai_error) "
+        "SELECT 'correspondent', created_at, groups_json, ai_status, ai_error "
+        "FROM correspondent_candidate_runs WHERE id = 1"
+    )
     conn.commit()

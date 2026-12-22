@@ -283,6 +283,8 @@ class CorrespondentMerge:
     error: str | None
     undone_at: str | None
     undo_result: dict | None
+    # Stammdatenart: correspondent | document_type | tag (Change stammdaten-zusammenfuehren).
+    kind: str = "correspondent"
 
 
 def _row_to_merge(row: sqlite3.Row) -> CorrespondentMerge:
@@ -299,6 +301,7 @@ def _row_to_merge(row: sqlite3.Row) -> CorrespondentMerge:
         error=row["error"],
         undone_at=row["undone_at"],
         undo_result=json.loads(undo) if undo else None,
+        kind=row["kind"],
     )
 
 
@@ -1796,39 +1799,70 @@ class Repository:
         return len(changed)
 
     def store_candidate_run(
-        self, groups_json: str, ai_status: str | None, ai_error: str | None
+        self,
+        groups_json: str,
+        ai_status: str | None,
+        ai_error: str | None,
+        kind: str = "correspondent",
     ) -> None:
-        """Speichert das Ergebnis der letzten Kandidatensuche (eine Zeile, ersetzt die alte)."""
+        """Speichert das Ergebnis der letzten Kandidatensuche der Art (eine Zeile je Art).
+
+        Für Korrespondenten wird die Zeile zusätzlich in die alte Tabelle
+        correspondent_candidate_runs gespiegelt, damit ein Rollback auf ein älteres Image den
+        letzten Lauf noch findet.
+        """
         with self._lock:
             self._conn.execute(
-                "INSERT INTO correspondent_candidate_runs "
-                "(id, created_at, groups_json, ai_status, ai_error) VALUES (1, ?, ?, ?, ?) "
-                "ON CONFLICT(id) DO UPDATE SET created_at = excluded.created_at, "
+                "INSERT INTO masterdata_candidate_runs "
+                "(kind, created_at, groups_json, ai_status, ai_error) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(kind) DO UPDATE SET created_at = excluded.created_at, "
                 "groups_json = excluded.groups_json, ai_status = excluded.ai_status, "
                 "ai_error = excluded.ai_error",
-                (_ts(), groups_json, ai_status, ai_error),
+                (kind, _ts(), groups_json, ai_status, ai_error),
             )
+            if kind == "correspondent":
+                self._conn.execute(
+                    "INSERT INTO correspondent_candidate_runs "
+                    "(id, created_at, groups_json, ai_status, ai_error) VALUES (1, ?, ?, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET created_at = excluded.created_at, "
+                    "groups_json = excluded.groups_json, ai_status = excluded.ai_status, "
+                    "ai_error = excluded.ai_error",
+                    (_ts(), groups_json, ai_status, ai_error),
+                )
             self._conn.commit()
 
-    def get_candidate_run(self) -> dict | None:
-        """Letzte Kandidatensuche (``created_at``, ``groups_json``, ``ai_status``, ``ai_error``)."""
+    def get_candidate_run(self, kind: str = "correspondent") -> dict | None:
+        """Letzte Kandidatensuche der Art (created_at, groups_json, ai_status, ai_error)."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT created_at, groups_json, ai_status, ai_error "
-                "FROM correspondent_candidate_runs WHERE id = 1"
+                "FROM masterdata_candidate_runs WHERE kind = ?",
+                (kind,),
             ).fetchone()
         return dict(row) if row else None
 
     def create_correspondent_merge(
-        self, user: str | None, target_id: int, target_name: str, sources: list[dict]
+        self,
+        user: str | None,
+        target_id: int,
+        target_name: str,
+        sources: list[dict],
+        kind: str = "correspondent",
     ) -> int:
-        """Legt einen Protokolleintrag mit Status ``laeuft`` an; Rückgabe: seine ID."""
+        """Legt einen Protokolleintrag mit Status laeuft an; Rückgabe: seine ID."""
         with self._lock:
             cur = self._conn.execute(
                 "INSERT INTO correspondent_merges "
-                "(created_at, user, target_id, target_name, sources_json, status) "
-                "VALUES (?, ?, ?, ?, ?, 'laeuft')",
-                (_ts(), user, target_id, target_name, json.dumps(sources, ensure_ascii=False)),
+                "(created_at, user, target_id, target_name, sources_json, status, kind) "
+                "VALUES (?, ?, ?, ?, ?, 'laeuft', ?)",
+                (
+                    _ts(),
+                    user,
+                    target_id,
+                    target_name,
+                    json.dumps(sources, ensure_ascii=False),
+                    kind,
+                ),
             )
             self._conn.commit()
             return int(cur.lastrowid)
@@ -1894,49 +1928,72 @@ class Repository:
             ).fetchone()
         return _row_to_merge(row) if row else None
 
-    def list_correspondent_merges(self, limit: int = 50) -> list[CorrespondentMerge]:
-        """Die jüngsten Zusammenführungen, neueste zuerst."""
+    def list_correspondent_merges(
+        self, limit: int = 50, kind: str | None = None
+    ) -> list[CorrespondentMerge]:
+        """Die jüngsten Zusammenführungen, neueste zuerst; mit kind nur die der Art."""
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM correspondent_merges ORDER BY id DESC LIMIT ?", (limit,)
-            ).fetchall()
+            if kind is None:
+                rows = self._conn.execute(
+                    "SELECT * FROM correspondent_merges ORDER BY id DESC LIMIT ?", (limit,)
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM correspondent_merges WHERE kind = ? ORDER BY id DESC LIMIT ?",
+                    (kind, limit),
+                ).fetchall()
         return [_row_to_merge(r) for r in rows]
 
-    def add_not_duplicate(self, ids: list[int], names: list[str], user: str | None) -> str:
-        """Merkt eine Gruppe als „kein Duplikat“; Rückgabe: ihr Schlüssel."""
+    @staticmethod
+    def _not_duplicate_key(kind: str, ids: list[int]) -> tuple[str, str]:
+        """(Gruppenschlüssel, Speicherschlüssel): Nicht-Korrespondenten tragen den Art-Präfix."""
         key = correspondent_group_key(ids)
+        return key, key if kind == "correspondent" else f"{kind}:{key}"
+
+    def add_not_duplicate(
+        self, ids: list[int], names: list[str], user: str | None, kind: str = "correspondent"
+    ) -> str:
+        """Merkt eine Gruppe der Art als „kein Duplikat“; Rückgabe: ihr Schlüssel (ohne Art)."""
+        key, stored = self._not_duplicate_key(kind, ids)
         with self._lock:
             self._conn.execute(
-                "INSERT INTO correspondent_not_duplicates (key, names_json, created_at, user) "
-                "VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
+                "INSERT INTO correspondent_not_duplicates "
+                "(key, names_json, created_at, user, kind) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
                 "names_json = excluded.names_json, user = excluded.user",
-                (key, json.dumps(names, ensure_ascii=False), _ts(), user),
+                (stored, json.dumps(names, ensure_ascii=False), _ts(), user, kind),
             )
             self._conn.commit()
         return key
 
-    def remove_not_duplicate(self, key: str) -> bool:
+    def remove_not_duplicate(self, key: str, kind: str = "correspondent") -> bool:
+        stored = key if kind == "correspondent" else f"{kind}:{key}"
         with self._lock:
             cur = self._conn.execute(
-                "DELETE FROM correspondent_not_duplicates WHERE key = ?", (key,)
+                "DELETE FROM correspondent_not_duplicates WHERE key = ? AND kind = ?",
+                (stored, kind),
             )
             self._conn.commit()
             return cur.rowcount == 1
 
-    def list_not_duplicates(self) -> list[dict]:
-        """Abgelehnte Gruppen (key, ids, names, created_at, user), neueste zuerst."""
+    def list_not_duplicates(self, kind: str = "correspondent") -> list[dict]:
+        """Abgelehnte Gruppen der Art (key, ids, names, created_at, user), neueste zuerst."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT key, names_json, created_at, user FROM correspondent_not_duplicates "
-                "ORDER BY created_at DESC, key"
+                "WHERE kind = ? ORDER BY created_at DESC, key",
+                (kind,),
             ).fetchall()
-        return [
-            {
-                "key": r["key"],
-                "ids": [int(i) for i in r["key"].split(",") if i],
-                "names": json.loads(r["names_json"]),
-                "created_at": r["created_at"],
-                "user": r["user"],
-            }
-            for r in rows
-        ]
+        result = []
+        for r in rows:
+            key = r["key"].split(":", 1)[-1]
+            result.append(
+                {
+                    "key": key,
+                    "ids": [int(i) for i in key.split(",") if i],
+                    "names": json.loads(r["names_json"]),
+                    "created_at": r["created_at"],
+                    "user": r["user"],
+                }
+            )
+        return result

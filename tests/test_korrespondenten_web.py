@@ -25,7 +25,8 @@ from app.correspondent_merge import STALE_ERROR, MergeError
 from app.paperless_sync import PaperlessSync
 
 BASE = "http://paperless.invalid"
-PAGE = "/archiv/korrespondenten"
+PAGE = "/archiv/stammdaten/korrespondenten"
+LEGACY = "/archiv/korrespondenten"
 
 
 def _bestand() -> FakePaperless:
@@ -121,7 +122,7 @@ def test_seite_ohne_suche_zeigt_hinweis_und_leeres_protokoll(env):
     c, _, _ = env
     html = c.get(PAGE).text
     assert "Noch keine Suche" in html and "Noch keine Zusammenführung" in html
-    assert 'action="/archiv/korrespondenten/suchen"' in html
+    assert 'action="/archiv/stammdaten/korrespondenten/suchen"' in html
     assert 'data-busy="Suche läuft …"' in html
 
 
@@ -129,7 +130,7 @@ def test_archivseite_verlinkt_die_seite(env, monkeypatch):
     c, _, _ = env
     _stub_archive(monkeypatch)
     html = c.get("/archiv").text
-    assert 'href="/archiv/korrespondenten"' in html and "Korrespondenten zusammenführen" in html
+    assert 'href="/archiv/stammdaten"' in html and "Stammdaten zusammenführen" in html
 
 
 def test_ohne_archiv_alle_routen_404(tmp_path, monkeypatch):
@@ -146,7 +147,11 @@ def test_ohne_archiv_alle_routen_404(tmp_path, monkeypatch):
             f"{PAGE}/ablehnungen/1,2/zuruecknehmen", f"{PAGE}/protokoll/1/rueckgaengig",
         ):  # fmt: skip
             assert c.post(path, data={"target": "1", "bestaetigt": "1"}).status_code == 404, path
-        assert "/archiv/korrespondenten" not in c.get("/").text
+        assert "/archiv/stammdaten" not in c.get("/").text
+        # Auch die alten Adressen und weitere Arten: 404 ohne Archiv.
+        for path in (LEGACY, f"{LEGACY}/zusammenfuehren", "/archiv/stammdaten",
+                     "/archiv/stammdaten/tags"):  # fmt: skip
+            assert c.get(path).status_code == 404, path
 
 
 def test_zugang_wie_uebrige_seiten(tmp_path, monkeypatch):
@@ -473,3 +478,20 @@ def test_kein_duplikat_haelt_auch_bei_veralteten_ids_in_der_gespeicherten_suche(
     assert "5,6" in _gruppen(c.get(PAGE).text)
     assert c.post(f"{PAGE}/ablehnen", data={"gruppe": ["5", "6"]}).status_code == 303
     assert "5,6" not in _gruppen(c.get(PAGE).text)
+
+
+# ---- Alte Adressen (Change stammdaten-zusammenfuehren, D8) --------------------------------
+
+
+def test_alte_adressen_leiten_dauerhaft_um_und_behalten_die_query(env):
+    c, _, _ = env
+    resp = c.get(LEGACY)
+    assert resp.status_code == 301 and resp.headers["location"] == PAGE
+    resp = c.get(f"{LEGACY}?ergebnis=suche")
+    assert resp.status_code == 301 and resp.headers["location"] == f"{PAGE}?ergebnis=suche"
+    resp = c.get(f"{LEGACY}/zusammenfuehren?target=2&source=1&source=3")
+    assert resp.status_code == 301
+    assert resp.headers["location"] == f"{PAGE}/zusammenfuehren?target=2&source=1&source=3"
+    # Die alten POST-Routen gibt es nicht mehr.
+    assert c.post(f"{LEGACY}/suchen").status_code in (404, 405)
+    assert c.post(f"{LEGACY}/zusammenfuehren", data={"target": "2"}).status_code in (404, 405)

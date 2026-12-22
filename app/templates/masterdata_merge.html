@@ -1,16 +1,21 @@
 {% extends "base.html" %}
-{% block title %}Korrespondenten zusammenführen — Lector{% endblock %}
+{% macro entry_tags(e) %}{% if e.color|safe_color %}<span class="merge-dot" style="background-color: {{ e.color|safe_color }}" aria-hidden="true"></span>{% endif %}{% endmacro %}
+{% block title %}{{ kind.plural }} zusammenführen — Lector{% endblock %}
 {% block content %}
 <div class="merge-page">
 <div class="page-head">
-  <h1>Korrespondenten zusammenführen</h1>
+  <h1>Stammdaten zusammenführen</h1>
   <a class="link" href="/archiv">← Zurück zum Archiv</a>
 </div>
+
+<nav class="merge-tabs" aria-label="Art der Stammdaten">
+  {% for t in tabs %}<a class="merge-tab{% if t.active %} merge-tab--active{% endif %}" href="{{ t.href }}"{% if t.active %} aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}
+</nav>
 
 {% if notice %}<p class="notice notice--success" role="status">{{ notice }}</p>{% endif %}
 {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
 
-<p class="muted">Lector findet Korrespondenten, die vermutlich denselben Absender meinen. Zusammengeführt
+<p class="muted">Lector findet {{ kind.plural }}, die vermutlich dasselbe meinen. Zusammengeführt
   wird nur nach Ihrer Auswahl und Bestätigung; jede Zusammenführung steht im Protokoll und lässt sich
   rückgängig machen.</p>
 
@@ -19,6 +24,11 @@
   <span class="merge-busy" role="status" aria-live="polite" data-busy-label></span>
   {% if run %}<span class="muted">Letzte Suche: {{ run.created_at|fmt_iso_dt }}</span>{% endif %}
 </form>
+
+{% if lector_entries %}
+<p class="muted" id="merge-lector-entries">Von Lector verwendet (bleiben als Eintrag bestehen, fallen nicht weg):
+  {% for l in lector_entries %}„{{ l.name|one_line }}“ ({{ l.reason }}){% if not loop.last %}, {% endif %}{% endfor %}.</p>
+{% endif %}
 
 {% if run %}
   {% if run.ai_status == "fehler" %}
@@ -32,7 +42,7 @@
 {% if load_error %}
 <p class="alert" role="alert">{{ load_error }}</p>
 {% elif not run %}
-<p class="notice notice--info">Noch keine Suche. Mit „Kandidaten suchen“ liest Lector alle Korrespondenten aus Paperless.</p>
+<p class="notice notice--info">Noch keine Suche. Mit „Kandidaten suchen“ liest Lector alle {{ kind.plural }} aus Paperless.</p>
 {% elif not groups %}
 <p class="notice notice--info">Keine Kandidaten gefunden.</p>
 {% else %}
@@ -51,7 +61,7 @@
       <li>
         <label class="merge-entry-name">
           <input type="checkbox" name="source" value="{{ e.id }}" {% if e.checked %}checked{% endif %} />
-          <span>{{ e.name }} <span class="muted">({{ e.count }} {{ "Dokument" if e.count == 1 else "Dokumente" }})</span></span>
+          <span>{{ entry_tags(e) }}{{ e.name|one_line }} <span class="muted">({{ e.count }} {{ "Dokument" if e.count == 1 else "Dokumente" }})</span>{% if e.parent %} <span class="muted">· Ober-Tag „{{ e.parent }}“</span>{% endif %}{% if e.inbox %} <span class="badge badge--inbox">Posteingang</span>{% endif %}{% if e.protected %} <span class="badge badge--lector" title="{{ e.protected }}">von Lector verwendet</span>{% endif %}</span>
         </label>
         <label class="merge-keep">
           <input type="radio" name="target" value="{{ e.id }}" {% if e.id == g.keep %}checked{% endif %} />
@@ -82,11 +92,16 @@
   <tr data-merge-id="{{ m.merge.id }}">
     <td>{{ m.merge.created_at|fmt_iso_dt }}{% if m.merge.user %}<br /><span class="muted">{{ m.merge.user }}</span>{% endif %}</td>
     <td>
-      {% for s in m.merge.sources %}„{{ s.name }}“{% if not loop.last %}, {% endif %}{% endfor %}
-      → „{{ m.merge.target_name }}“
-      {% if m.merge.error %}<br /><span class="muted">{{ m.merge.error }}</span>{% endif %}
+      {% for s in m.merge.sources %}„{{ s.name|one_line }}“{% if not loop.last %}, {% endif %}{% endfor %}
+      → „{{ m.merge.target_name|one_line }}“
+      {% if m.merge.error %}<br /><span class="muted">{{ m.merge.error|one_line }}</span>{% endif %}
       {% if m.merge.undo_result and m.merge.undo_result.notes %}
-      <br /><span class="muted">{{ m.merge.undo_result.notes|join(" ") }}</span>
+      <br /><span class="muted">{{ m.merge.undo_result.notes|join(" ")|one_line }}</span>
+      {% endif %}
+      {% if m.merge.undo_result and m.merge.undo_result.not_removed %}
+      <br /><span class="muted">Nicht abgenommen bei {{ m.merge.undo_result.not_removed|length }}
+        {{ "Dokument" if m.merge.undo_result.not_removed|length == 1 else "Dokumenten" }}:
+        {{ m.merge.undo_result.not_removed[:20]|join(", ") }}{% if m.merge.undo_result.not_removed|length > 20 %} …{% endif %}</span>
       {% endif %}
     </td>
     <td>{{ m.document_count }}</td>
@@ -118,7 +133,7 @@
 <ul class="merge-entries" id="merge-rejections">
   {% for r in rejections %}
   <li>
-    <span class="merge-entry-name">{{ r.names|join(" · ") }}
+    <span class="merge-entry-name">{{ r.names|map("one_line")|join(" · ") }}
       <span class="muted">({{ r.created_at|fmt_iso_dt }}{% if r.user %}, {{ r.user }}{% endif %})</span></span>
     <form method="post" action="{{ merge_base }}/ablehnungen/{{ r.key }}/zuruecknehmen">
       <button type="submit" class="button--quiet">Zurücknehmen</button>
