@@ -72,7 +72,7 @@ Ende einer Gruppe) und `uv run ruff check`.
 - [x] 5.1 PR, Merge nach Freigabe, Image, Komodo (Pull und Deploy für `lector`). Vorher prüfen,
   dass Lectors Paperless-Token Korrespondenten löschen darf. Prüfen: Die Seite lädt auf dem NAS, und
   die Suche ohne KI zeigt Gruppen.
-- [ ] 5.2 Abnahme mit dem Nutzer: KI-Bewertung aktiv, Suche, eine echte Dublette
+- [x] 5.2 Abnahme mit dem Nutzer: KI-Bewertung aktiv, Suche, eine echte Dublette
   zusammenführen, Rückgängig ausprobieren und erneut zusammenführen, eine Gruppe als „kein Duplikat“
   markieren. Prüfen: Ergebnis in `prd/PROGRESS.md` vermerkt.
 
