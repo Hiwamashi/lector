@@ -1257,7 +1257,7 @@ Offen und bewusst nicht entschieden:
 - `error_message` und `review_reason` im Rechnungsdetail gehen unmaskiert hinaus, wie im Web für denselben angemeldeten Nutzer (entschieden 2026-12-21).
 - Empfänger-Änderungen melden sich weiter mit `rec:<id>` (Paperless-ID); `pl:<id>` kommt von Metadaten, Notizen und Löschen.
 
-## Zusatz-Feature: iOS im Alltag (ios-alltag) — umgesetzt, Rollout ausstehend
+## Zusatz-Feature: iOS im Alltag (ios-alltag) — Server ausgerollt, TestFlight ausstehend
 
 Die iOS-App bekommt die Alltagsbereiche: Reiter Archiv, Rechnungen und Empfänger (je nach Funktionsauskunft des Dienstes), Dokumentansicht mit Bearbeiten (Konfliktschutz), Notizen und Löschen, Rechnungen mit GiroCode und „überwiesen“, SevDesk-Export und Belegabgleich, Empfänger mit KI-Vorschlag, der Sprung vom Vorgang zum Paperless-Dokument und die Live-Aktualisierung über eine einzige Verbindung. Change: `openspec/changes/ios-alltag/`. Doku: `feature-documentation/ios-app/` (`bereiche.md`, `archiv-und-pflege.md`, `rechnungen-und-sevdesk.md`, `empfaenger-und-vorgang.md`).
 
@@ -1269,9 +1269,11 @@ Die iOS-App bekommt die Alltagsbereiche: Reiter Archiv, Rechnungen und Empfänge
 | 4 | Rechnungen und SevDesk: Liste mit Blättern, GiroCode, Zahldaten, „überwiesen“, Export, Belegabgleich | ✅ |
 | 5 | Empfänger und Vorgang: Empfängerliste mit KI-Vorschlag, Vorgangsdetail mit Paperless-Bezug und Original | ✅ |
 | 6.1 | Dokumentation: Seiten unter `feature-documentation/ios-app/`, `ios/README.md`, dieser Abschnitt | ✅ |
-| 6.2 | Vollständiger Prüflauf: Unit-Tests, UI-Tests, Release-Build ohne Warnungen, `uv run pytest`, `uv run ruff check` | offen |
-| 6.3 | Rollout Server: PR, Merge nach Freigabe, Deploy über Komodo, Stichprobe der neuen Parameter | offen |
+| 6.2 | Vollständiger Prüflauf: Unit-Tests, UI-Tests, Release-Build ohne Warnungen, `uv run pytest`, `uv run ruff check` | ✅ |
+| 6.3 | Rollout Server: PR, Merge nach Freigabe, Deploy über Komodo, Stichprobe der neuen Parameter | ✅ (2026-12-22) |
 | 6.4 | TestFlight: Build-Nummer erhöhen, Archiv, Upload nach Freigabe, Geräteabnahme (`abnahme.md` um die Alltag-Bereiche ergänzen) | offen |
+
+**Rollout (2026-12-22):** Image aus Merge `fe1180b` (PR #46) über das Plattform-Komodo (`komodo.krinke-it.cloud`, Stack `paperless-ngx-stack`, Service `lector`) ausgerollt; Pull und Deploy erfolgreich. Stichprobe über eine angemeldete Sitzung: `/api/v1/invoices?open=true&limit=100&offset=0` und `…&offset=100` liefern je 100 Rechnungen ohne Überschneidung, `offset` und `limit` werden zurückgemeldet, `truncated` ist gesetzt; `limit=500` wird auf 200 begrenzt. `/api/v1/documents` liefert `paperless_id` und `paperless_link` (49 von 50 Vorgängen mit Paperless-Bezug).
 
 Testzahlen: iOS: 320 Unit-Tests und 40 UI-Tests grün, Release-Build ohne Warnungen; Server: pytest 1378 grün, ruff sauber (2026-12-22)
 

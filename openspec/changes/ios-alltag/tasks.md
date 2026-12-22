@@ -49,7 +49,7 @@ Server-Tests laufen mit `uv run pytest`, Lint mit `uv run ruff check`. Nach neue
 
 - [x] 6.1 Doku: neue Seiten unter `feature-documentation/ios-app/` (Bereiche, Archiv und Pflege, Rechnungen und SevDesk, Empfänger, Live), `ios/README.md` (Ordner, Startargumente der UI-Tests), `prd/PROGRESS.md` (Abschnitt `ios-alltag`, Hinweis auf erledigtes Blättern). Prüfen: Jede neue Ansicht und jedes neue Startargument ist dokumentiert.
 - [x] 6.2 Vollständiger Prüflauf: Unit-Tests, UI-Tests, Release-Build ohne Warnungen, `uv run pytest`, `uv run ruff check`. Prüfen: alle grün, Zahlen in PROGRESS eingetragen.
-- [ ] 6.3 Rollout Server: PR, Merge nach Freigabe, Deploy über Komodo, Stichprobe `/api/v1/invoices?open=true&limit=100&offset=100` und ein Vorgang mit `paperless_id`. Prüfen: Antworten wie spezifiziert, Ergebnis in tasks.md und PROGRESS vermerkt.
+- [x] 6.3 Rollout Server: PR, Merge nach Freigabe, Deploy über Komodo, Stichprobe `/api/v1/invoices?open=true&limit=100&offset=100` und ein Vorgang mit `paperless_id`. Prüfen: Antworten wie spezifiziert, Ergebnis in tasks.md und PROGRESS vermerkt.
 - [ ] 6.4 TestFlight: `CURRENT_PROJECT_VERSION` erhöhen, Archiv bauen und nach Freigabe hochladen. Geräteabnahme nach `feature-documentation/ios-app/abnahme.md`, um die neuen Bereiche ergänzt: GiroCode mit einer Banking-App einlesen, Bearbeiten mit Konflikt, Export mit Rückfrage. Prüfen: Build bei TestFlight verarbeitet, Abnahme-Ergebnis dokumentiert.
 
 ## Workflow follow-up
