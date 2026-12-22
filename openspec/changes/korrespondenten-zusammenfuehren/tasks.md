@@ -57,7 +57,7 @@ Ende einer Gruppe) und `uv run ruff check`.
   Rückfrageseite mit frischen Zahlen und Zuordnungsregeln. `bestaetigt=1` ist Pflicht. Prüfen:
   Tests in `tests/test_korrespondenten_web.py` für Seite, Suche mit und ohne KI, Rückfrage, Abbruch
   ohne Änderung, Ausführen, Ablehnen, Zurücknehmen, Rückgängig und 404 ohne Archiv.
-- [ ] 4.2 Template `correspondents_merge.html` im Stil des Archivs (`DESIGN.md`): Gruppen nach
+- [x] 4.2 Template `correspondents_merge.html` im Stil des Archivs (`DESIGN.md`): Gruppen nach
   Urteil sortiert, Kontrollkästchen, Auswahl „bleibt“ mit Vorbelegung, Protokoll, abgelehnte Gruppen,
   Hinweis „Suche läuft“ beim Absenden. Link im Kopf der Archivseite. Prüfen: Sichtprüfung lokal bei
   1440 und 390 px, hell und dunkel; Tests prüfen Sortierung und Vorbelegung im HTML.
@@ -69,7 +69,7 @@ Ende einer Gruppe) und `uv run ruff check`.
 
 ## 5. Rollout und Abnahme
 
-- [ ] 5.1 PR, Merge nach Freigabe, Image, Komodo (Pull und Deploy für `lector`). Vorher prüfen,
+- [x] 5.1 PR, Merge nach Freigabe, Image, Komodo (Pull und Deploy für `lector`). Vorher prüfen,
   dass Lectors Paperless-Token Korrespondenten löschen darf. Prüfen: Die Seite lädt auf dem NAS, und
   die Suche ohne KI zeigt Gruppen.
 - [ ] 5.2 Abnahme mit dem Nutzer: KI-Bewertung aktiv, Suche, eine echte Dublette

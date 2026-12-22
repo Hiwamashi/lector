@@ -1292,8 +1292,8 @@ Lector findet Korrespondenten-Dubletten in Paperless, zeigt sie als Kandidatengr
 | 1 | Paperless-Zugriff: Korrespondenten mit Zählern und Einstellungen lesen, Sammeländerung mit Warten auf den Paperless-Auftrag, Anlegen und Löschen (D1) | ✅ |
 | 2 | Kandidaten: Namensvergleich, KI-Bewertung (`FEATURE_CORRESPONDENT_LLM`, `CORRESPONDENT_LLM_MODEL`), gemeinsame HTTP-Hilfe mit `recipient_llm.py` (D3, D4) | ✅ |
 | 3 | Speicherung, Zusammenführen, Protokoll, Rückgängig und Merkliste „kein Duplikat“ (D2, D5, D7, D8) | ✅ |
-| 4 | Weboberfläche unter `/archiv/korrespondenten`, Template, Web-Tests und Doku (D6, D9) | ✅ bis auf die Sichtprüfung im Browser (nach dem Rollout mit echtem Bestand) |
-| 5 | Rollout (PR, Image, Komodo, Token-Rechte prüfen) und Abnahme mit dem Nutzer | offen |
+| 4 | Weboberfläche unter `/archiv/korrespondenten`, Template, Web-Tests und Doku (D6, D9) | ✅ |
+| 5 | Rollout (PR, Image, Komodo, Token-Rechte prüfen) und Abnahme mit dem Nutzer | Rollout ✅ (2026-12-22), Abnahme offen |
 
 Hinweise:
 
@@ -1301,4 +1301,6 @@ Hinweise:
 - Vor dem ersten echten Zusammenführen prüfen, dass Lectors Paperless-Token Korrespondenten löschen und Dokumente per Sammeländerung ändern darf (Gruppe 5). Ein fehlendes Recht zeigt Lector als „In Paperless fehlt die Berechtigung (403)“.
 - Gelöschte Korrespondenten verlieren in Paperless ihre Zuordnungsregeln und fallen aus Workflows und gespeicherten Ansichten heraus. Rückgängig legt sie mit neuen IDs wieder an; Paperless-Regeln mit alter ID sind dann in Paperless neu zu setzen.
 - Tags und Dokumenttypen zusammenführen, Schnittstelle unter `/api/v1` und iOS-App sind Folgeschritte und nicht Teil dieses Changes.
+- **Rollout (2026-12-22):** Image aus Merge `fd80fad` (PR #51) über Komodo ausgerollt. Erste Suche auf dem NAS mit KI-Bewertung: 4 Kandidatengruppen, darunter „Jacques Wein-Depot“ (35) und „Jacques' Wein-Depot“ (74) mit Urteil „gleich“ (97 %). Die Rückfrage bietet das Ausführen an, Lectors Paperless-Nutzer ist also Superuser. Sichtprüfung bei 1440 und 390 px, hell und dunkel, ohne Befund. Zusammengeführt wurde noch nichts.
+- **Befund im Bestand:** Einige Korrespondenten-Namen in Paperless enthalten Begründungstext eines KI-Werkzeugs (etwa „ADN Wait, let me reconsider … API“). Lector zeigt sie unverändert; Umbenennen bleibt in Paperless.
 - Der Change ist noch nicht archiviert (`openspec archive korrespondenten-zusammenfuehren -y` nach Gruppe 5).
