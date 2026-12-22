@@ -1273,7 +1273,7 @@ Die iOS-App bekommt die Alltagsbereiche: Reiter Archiv, Rechnungen und Empfänge
 | 6.3 | Rollout Server: PR, Merge nach Freigabe, Deploy über Komodo, Stichprobe der neuen Parameter | offen |
 | 6.4 | TestFlight: Build-Nummer erhöhen, Archiv, Upload nach Freigabe, Geräteabnahme (`abnahme.md` um die Alltag-Bereiche ergänzen) | offen |
 
-Testzahlen: (folgt nach 6.2)
+Testzahlen: iOS: 320 Unit-Tests und 40 UI-Tests grün, Release-Build ohne Warnungen; Server: pytest 1378 grün, ruff sauber (2026-12-22)
 
 Hinweise:
 

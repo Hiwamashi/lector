@@ -58,7 +58,11 @@ final class HistorieUITests: XCTestCase {
     @MainActor
     func testFilterNachZeitraum() {
         let app = starten()
+        XCTAssertTrue(zeile(app, 7).waitForExistence(timeout: 10))
+        // Der älteste Vorgang steht ganz unten; die Liste baut ihn erst beim Scrollen auf.
+        if !zeile(app, 1).exists { app.swipeUp() }
         XCTAssertTrue(zeile(app, 1).waitForExistence(timeout: 10), "Der alte Vorgang ist ohne Zeitraumfilter sichtbar")
+        app.swipeDown()
         app.buttons["historie.zeitraum"].tap()
         app.buttons["Letzte 24 h"].tap()
         let verschwunden = NSPredicate(format: "exists == false")
