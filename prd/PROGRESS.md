@@ -1315,8 +1315,10 @@ Lector führt Korrespondenten, Dokumenttypen und Tags zusammen, mit demselben Ab
 | 1 | Paperless-Zugriff je Art: Einträge mit Einstellungen und Rechten lesen, Sammeländerung mit Warten auf den Paperless-Auftrag, Anlegen und Löschen (D2) | ✅ |
 | 2 | Dienst verallgemeinert: Tabellen mit Spalte `kind` und Übernahme des bisherigen Suchlaufs, geschützte Einträge, Tag-Regeln (Unter-Tags, Posteingang, Ober-Tags), Rückgängig für Tags (D1, D3–D5, D7) | ✅ |
 | 3 | Kandidaten und KI je Art: Namensvergleich ohne Rechtsformen bei Tags und Dokumenttypen, KI-Prompt je Art (D6) | ✅ |
-| 4 | Weboberfläche nach D8 mit Reitern und Weiterleitung der alten Adressen; Doku (D8, Aufgabe 4.3) | ✅ bis auf die Sichtprüfung nach dem Rollout |
-| 5 | Rollout (PR, Image, Komodo), Token-Rechte für Tags und Dokumenttypen prüfen, Abnahme mit dem Nutzer | offen |
+| 4 | Weboberfläche nach D8 mit Reitern und Weiterleitung der alten Adressen; Doku (D8, Aufgabe 4.3) | ✅ |
+| 5 | Rollout (PR, Image, Komodo), Token-Rechte für Tags und Dokumenttypen prüfen, Abnahme mit dem Nutzer | Rollout ✅ (2026-12-23, PR #54), Abnahme offen |
+
+**Rollout (2026-12-23):** Image aus Merge `8719cfc` (PR #54) über Komodo ausgerollt. Die alte Adresse `/archiv/korrespondenten` leitet weiter. Die Tag-Suche mit KI-Bewertung liefert 19 Kandidatengruppen, darunter die Tags mit Begründungstext (etwa „erikaweg ⏎ New tag suggestion: …“ zu „erikaweg“). Die geschützten Tags sind gekennzeichnet. Sichtprüfung bei 1440 und 390 px, hell und dunkel. Zwei Befunde sind behoben: Das Urteil heißt bei Tags und Dokumenttypen „Wahrscheinlich dasselbe“ statt „… Organisation“, und die Reiterleiste bricht auf dem Handy nicht mehr um.
 
 Hinweise:
 

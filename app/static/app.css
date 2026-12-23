@@ -801,7 +801,7 @@ h2 { font-size: 1rem; line-height: 1.4; margin: 1.5rem 0 0.6rem; }
 .badge--merge-teilweise { background: var(--amber-bg); color: var(--amber); }
 .badge--merge-laeuft { background: var(--accent-soft); color: var(--accent); }
 .badge--merge-rueckgaengig { background: var(--bg); color: var(--ink-soft); }
-.merge-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 1rem; border-bottom: 1px solid var(--border); }
+.merge-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 0.25rem; margin: 0 0 1rem; border-bottom: 1px solid var(--border); }
 .merge-tab { padding: 0.5rem 0.9rem; border: 1px solid transparent; border-bottom: none;
   border-radius: 8px 8px 0 0; color: var(--ink-soft); text-decoration: none; }
 .merge-tab:hover { color: var(--ink); }
