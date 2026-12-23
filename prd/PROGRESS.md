@@ -1306,9 +1306,9 @@ Hinweise:
 - **Befund im Bestand:** Einige Korrespondenten-Namen in Paperless enthalten Begründungstext eines KI-Werkzeugs (etwa „ADN Wait, let me reconsider … API“). Lector zeigt sie unverändert; Umbenennen bleibt in Paperless.
 - Der Change ist noch nicht archiviert (`openspec archive korrespondenten-zusammenfuehren -y` nach Gruppe 5).
 
-## Zusatz-Feature: Stammdaten zusammenführen (stammdaten-zusammenfuehren) — umgesetzt, Rollout ausstehend
+## Zusatz-Feature: Stammdaten zusammenführen (stammdaten-zusammenfuehren) — im Einsatz
 
-Lector führt Korrespondenten, Dokumenttypen und Tags zusammen, mit demselben Ablauf wie bei Korrespondenten: Kandidaten per Namensvergleich und optionaler KI-Bewertung, Rückfrage, Protokoll und Rückgängig. Auslöser ist der Befund, dass in Paperless 8 von 85 Tags Begründungstext eines KI-Werkzeugs im Namen tragen. Change: `openspec/changes/stammdaten-zusammenfuehren/`. Doku: `feature-documentation/paperless-integration/stammdaten-zusammenfuehren.md`.
+Lector führt Korrespondenten, Dokumenttypen und Tags zusammen, mit demselben Ablauf wie bei Korrespondenten: Kandidaten per Namensvergleich und optionaler KI-Bewertung, Rückfrage, Protokoll und Rückgängig. Auslöser ist der Befund, dass in Paperless 8 von 85 Tags Begründungstext eines KI-Werkzeugs im Namen tragen. Change: `openspec/changes/archive/2026-12-23-stammdaten-zusammenfuehren/`. Doku: `feature-documentation/paperless-integration/stammdaten-zusammenfuehren.md`.
 
 | Gruppe | Inhalt | Status |
 |---|---|---|
@@ -1316,13 +1316,14 @@ Lector führt Korrespondenten, Dokumenttypen und Tags zusammen, mit demselben Ab
 | 2 | Dienst verallgemeinert: Tabellen mit Spalte `kind` und Übernahme des bisherigen Suchlaufs, geschützte Einträge, Tag-Regeln (Unter-Tags, Posteingang, Ober-Tags), Rückgängig für Tags (D1, D3–D5, D7) | ✅ |
 | 3 | Kandidaten und KI je Art: Namensvergleich ohne Rechtsformen bei Tags und Dokumenttypen, KI-Prompt je Art (D6) | ✅ |
 | 4 | Weboberfläche nach D8 mit Reitern und Weiterleitung der alten Adressen; Doku (D8, Aufgabe 4.3) | ✅ |
-| 5 | Rollout (PR, Image, Komodo), Token-Rechte für Tags und Dokumenttypen prüfen, Abnahme mit dem Nutzer | Rollout ✅ (2026-12-23, PR #54), Abnahme offen |
+| 5 | Rollout (PR, Image, Komodo), Token-Rechte für Tags und Dokumenttypen prüfen, Abnahme mit dem Nutzer | ✅ (Rollout 2026-12-23, PR #54 und #55; Abnahme 2026-12-23) |
 
 **Rollout (2026-12-23):** Image aus Merge `8719cfc` (PR #54) über Komodo ausgerollt. Die alte Adresse `/archiv/korrespondenten` leitet weiter. Die Tag-Suche mit KI-Bewertung liefert 19 Kandidatengruppen, darunter die Tags mit Begründungstext (etwa „erikaweg ⏎ New tag suggestion: …“ zu „erikaweg“). Die geschützten Tags sind gekennzeichnet. Sichtprüfung bei 1440 und 390 px, hell und dunkel. Zwei Befunde sind behoben: Das Urteil heißt bei Tags und Dokumenttypen „Wahrscheinlich dasselbe“ statt „… Organisation“, und die Reiterleiste bricht auf dem Handy nicht mehr um.
 
+**Abnahme (2026-12-23):** Auf Wunsch des Nutzers im Browser durchgeführt. Zuerst „medikament ⏎ New tag suggestion: labor“ in „medikament“ zusammengeführt und rückgängig gemacht: Das Tag kam mit neuer ID zurück, das Dokument wurde zurückgehängt. Danach erneut zusammengeführt. Insgesamt 12 Zusammenführungen mit 24 weggefallenen Tags, deren Name Begründungstext eines KI-Werkzeugs enthielt (etwa „erikaweg ⏎ New tag suggestion: …“, „berufliches ⏎ …“, „rewe ⏎ Wait“, „not REWE. Let me reconsider. ⏎ lebensmittel“). Die im Namen genannten Vorschläge (etwa „familienzuschlag“, „krankenversicherung“) sind damit weg; die betroffenen Dokumente stehen im Protokoll. Offen gelassen, weil das Ziel nicht eindeutig ist: „this is EDEKA“ (KI schlägt „rewe“ vor) und „mentioning imports“ (zu „exports“, KI unsicher). Als verschieden bewertete Gruppen (etwa „pkv“/„krankenversicherung“) bleiben der Entscheidung des Nutzers überlassen.
+
 Hinweise:
 
-- Erster Anwendungsfall ist die Bereinigung der 8 Tags mit Begründungstext im Namen (Aufgabe 5.2). Vorher ist ein Rückgängig bei einem Tag auszuprobieren.
+- Erster Anwendungsfall war die Bereinigung der Tags mit Begründungstext im Namen (Aufgabe 5.2, erledigt).
 - Der Schalter `FEATURE_CORRESPONDENT_LLM` gilt jetzt für alle drei Arten. Es gibt keine neue Variable.
-- Die alte Adresse `/archiv/korrespondenten` soll auf den Bereich Korrespondenten weiterleiten (Teil von Gruppe 4). Im Code ist das noch nicht geprüft.
-- Nach der Abnahme den Change archivieren (`openspec archive stammdaten-zusammenfuehren -y`). Die Aufgaben in `tasks.md` bleiben bis dahin offen.
+- Die alte Adresse `/archiv/korrespondenten` leitet auf den Bereich Korrespondenten weiter (im Einsatz geprüft).

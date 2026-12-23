@@ -61,7 +61,7 @@ Prüfbefehle: `uv run pytest -q -p no:cacheprovider` (gezielt, ganze Suite am En
 
 - [x] 5.1 PR, Merge nach Freigabe, Image, Komodo. Prüfen: Die Seite lädt alle drei Bereiche, und die
   Tag-Suche zeigt die Tags mit Begründungstext als Kandidaten.
-- [ ] 5.2 Abnahme mit dem Nutzer: die Tags mit Begründungstext bereinigen, Rückgängig bei einem Tag
+- [x] 5.2 Abnahme mit dem Nutzer: die Tags mit Begründungstext bereinigen, Rückgängig bei einem Tag
   ausprobieren. Prüfen: Ergebnis in `prd/PROGRESS.md`.
 
 ## Workflow follow-up

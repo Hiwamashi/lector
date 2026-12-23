@@ -191,7 +191,7 @@ def test_rueckgaengig_nur_unter_der_eigenen_art(env):
     resp = c.post(f"{ROOT}/dokumenttypen/protokoll/1/rueckgaengig")
     assert resp.status_code == 303
     assert resp.headers["location"] == f"{ROOT}/dokumenttypen?ergebnis=rueckgaengig&id=1"
-    assert "Rückgängig gemacht: 1 Einträge" in c.get(resp.headers["location"]).text
+    assert "Rückgängig gemacht: 1 Eintrag " in c.get(resp.headers["location"]).text
     # Die Meldung nennt nichts, wenn die ID zu einer anderen Art gehört.
     assert "Rückgängig gemacht" not in c.get(f"{ROOT}/tags?ergebnis=rueckgaengig&id=1").text
 
@@ -303,7 +303,7 @@ def test_tags_zusammenfuehren_und_rueckgaengig_zeigt_hinweise(env):
     resp = c.post(f"{ROOT}/tags/protokoll/1/rueckgaengig")
     assert resp.status_code == 303
     html = c.get(resp.headers["location"]).text
-    assert "Rückgängig gemacht: 1 Einträge wiederhergestellt, 2 Dokumente zurückgehängt." in html
+    assert "Rückgängig gemacht: 1 Eintrag wiederhergestellt, 2 Dokumente zurückgehängt." in html
     assert "Nicht abgenommen bei: #1." in html
     assert "hat inzwischen Unter-Tags" in html and "Ober-Tags, die Paperless" in html
     row = re.search(r'<tr data-merge-id="1">.*?</tr>', html, re.S).group(0)

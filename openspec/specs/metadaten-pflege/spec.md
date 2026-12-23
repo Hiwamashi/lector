@@ -44,8 +44,8 @@ Eintrag wählen oder einen neuen Namen eingeben können. Gibt es den Namen ohne 
 Groß- und Kleinschreibung schon, MUSS Lector den vorhandenen Eintrag verwenden. Sonst MUSS Lector
 den Eintrag beim Speichern in Paperless anlegen, und zwar ohne automatische Zuordnung. Die
 Ansicht MUSS vor dem Speichern erkennbar machen, welche Einträge neu angelegt werden. Umbenennen
-und Löschen von Stammdaten sowie das Zusammenführen von Tags und Dokumenttypen DARF Lector NICHT
-anbieten. Das Zusammenführen von Korrespondenten regelt `korrespondenten-zusammenfuehren`.
+und Löschen von Stammdaten DARF Lector NICHT anbieten. Das Zusammenführen regeln
+`korrespondenten-zusammenfuehren` und `stammdaten-zusammenfuehren`.
 
 #### Scenario: Neuer Korrespondent
 
