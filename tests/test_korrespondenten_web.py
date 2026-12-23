@@ -367,7 +367,7 @@ def test_rueckgaengig_stellt_wieder_her_und_bietet_nichts_doppelt_an(env):
     assert resp.headers["location"] == f"{PAGE}?ergebnis=rueckgaengig&id=1"
     assert "Telekom" in {v["name"] for v in fake.corr.values()}
     html = c.get(resp.headers["location"]).text
-    assert "Rückgängig gemacht: 1 Einträge wiederhergestellt, 2 Dokumente zurückgehängt" in html
+    assert "Rückgängig gemacht: 1 Eintrag wiederhergestellt, 2 Dokumente zurückgehängt" in html
     row = re.search(r'<tr data-merge-id="1">.*?</tr>', html, re.S).group(0)
     assert "badge--merge-rueckgaengig" in row and "/rueckgaengig" not in row
     resp = c.post(f"{PAGE}/protokoll/1/rueckgaengig")

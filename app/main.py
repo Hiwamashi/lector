@@ -2625,9 +2625,11 @@ def _merge_notice(
         )
     if ergebnis == "rueckgaengig" and record is not None and record.undo_result:
         res = record.undo_result
+        restored = len(res.get("restored", []))
+        back = res.get("documents_back", 0)
         text = (
-            f"Rückgängig gemacht: {len(res.get('restored', []))} Einträge wiederhergestellt, "
-            f"{res.get('documents_back', 0)} Dokumente zurückgehängt."
+            f"Rückgängig gemacht: {restored} {'Eintrag' if restored == 1 else 'Einträge'} "
+            f"wiederhergestellt, {back} {'Dokument' if back == 1 else 'Dokumente'} zurückgehängt."
         )
         parts = [_one_line(n) for n in res.get("notes", [])]
         if res.get("not_removed"):
