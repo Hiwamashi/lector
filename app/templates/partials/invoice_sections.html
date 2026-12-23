@@ -108,6 +108,32 @@
   </section>
 </div>
 
+<section class="giro-form" id="payment-method-section">
+  <h2>Zahlart</h2>
+  <p>
+    {{ inv.payment_method | payment_label if inv.payment_method else "Noch nicht erkannt" }}
+    {% if inv.payment_source %}<span class="muted">· {{ inv.payment_source | payment_method_source_label }}</span>{% endif %}
+  </p>
+  <p{% if inv | is_overdue %} class="due-overdue"{% endif %}>Fällig: {{ inv.due_date | fmt_date }}{% if inv | is_overdue %} (überfällig){% endif %}</p>
+  {% if inv.payment_hint %}
+  <p class="muted"><em>„{{ inv.payment_hint }}“</em></p>
+  {% endif %}
+  <form method="post" data-panel-form action="/invoices/{{ inv.id }}/payment-method">
+    {% include "partials/back_field.html" %}
+    <label>Zahlart korrigieren
+      <select name="payment_method">
+        {% for key, label in payment_labels.items() %}
+        <option value="{{ key }}" {% if inv.payment_method == key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Fälligkeit
+      <input type="date" name="due_date" value="{{ inv.due_date.isoformat() if inv.due_date else '' }}" />
+    </label>
+    <button type="submit">Speichern</button>
+  </form>
+</section>
+
 <section class="invoice-actions">
   {% set already_exported = inv.sevdesk_status == "exported" and inv.sevdesk_voucher_id %}
   {% set uncertain = inv.sevdesk_status == "uncertain" %}

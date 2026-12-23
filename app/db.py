@@ -74,6 +74,10 @@ CREATE TABLE IF NOT EXISTS paperless_invoices (
     recipient_label   TEXT,
     paperless_voucher_ref TEXT,
     review_reason     TEXT,
+    payment_method    TEXT,
+    payment_source    TEXT,
+    payment_hint      TEXT,
+    due_date          TEXT,
     created_at        TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -273,6 +277,12 @@ _MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     # Stammdatenart von Protokoll und Merkliste (Change stammdaten-zusammenfuehren, D7).
     ("correspondent_merges", "kind", "TEXT NOT NULL DEFAULT 'correspondent'"),
     ("correspondent_not_duplicates", "kind", "TEXT NOT NULL DEFAULT 'correspondent'"),
+    # Zahlart und Fälligkeit je Rechnung (Change zahlart-erkennen, D6). NULL bei payment_method
+    # heißt „noch nicht erkannt“ und steuert den Nachlauf des Syncs.
+    ("paperless_invoices", "payment_method", "TEXT"),
+    ("paperless_invoices", "payment_source", "TEXT"),
+    ("paperless_invoices", "payment_hint", "TEXT"),
+    ("paperless_invoices", "due_date", "TEXT"),
 )
 
 

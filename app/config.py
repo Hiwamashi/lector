@@ -147,6 +147,12 @@ class Settings(BaseSettings):
     cf_sevdesk_id: str = Field(default="SevDesk-Beleg", alias="CF_SEVDESK_ID")
     cf_exported_at: str = Field(default="SevDesk-Export am", alias="CF_EXPORTED_AT")
     cf_paid: str = Field(default="Überwiesen", alias="CF_PAID")
+    # Zahlart (select) und Fälligkeit (date), Change zahlart-erkennen. Fehlende Felder und
+    # Optionen legt Lector nur bei PAPERLESS_AUTO_CREATE_FIELDS an.
+    cf_payment_method: str = Field(default="Zahlart", alias="CF_PAYMENT_METHOD")
+    cf_due_date: str = Field(default="Fällig am", alias="CF_DUE_DATE")
+    # So viele Rechnungen ohne Zahlart erkennt der Sync je Lauf nach (Nachlauf bei Altbestand).
+    payment_backfill_batch: int = Field(default=50, ge=1, alias="PAYMENT_BACKFILL_BATCH")
     tag_sevdesk_done: str = Field(default="sevdesk-exportiert", alias="TAG_SEVDESK_DONE")
     tag_paid: str = Field(default="überwiesen", alias="TAG_PAID")
 

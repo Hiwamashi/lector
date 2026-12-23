@@ -12,9 +12,9 @@ import logging
 import secrets
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
@@ -94,7 +94,8 @@ _INVOICE_COLUMNS = (
     "id, paperless_id, title, correspondent, creditor_name, iban, bic, amount, currency, "
     "purpose, source, giro_status, sevdesk_status, sevdesk_voucher_id, paid, exported_at, "
     "written_back_at, last_synced_at, error_message, document_date, created_at, "
-    "recipient_label, paperless_voucher_ref, review_reason"
+    "recipient_label, paperless_voucher_ref, review_reason, "
+    "payment_method, payment_source, payment_hint, due_date"
 )
 
 _DOC_COLUMNS = (
@@ -162,6 +163,15 @@ def _row_to_document(row: sqlite3.Row) -> Document:
     )
 
 
+def _parse_date(value: str | None) -> date | None:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
 def _parse_invoice(row: sqlite3.Row) -> PaperlessInvoice:
     return PaperlessInvoice(
         id=row["id"],
@@ -188,6 +198,10 @@ def _parse_invoice(row: sqlite3.Row) -> PaperlessInvoice:
         recipient_label=row["recipient_label"],
         paperless_voucher_ref=row["paperless_voucher_ref"],
         review_reason=row["review_reason"],
+        payment_method=row["payment_method"],
+        payment_source=row["payment_source"],
+        payment_hint=row["payment_hint"],
+        due_date=_parse_date(row["due_date"]),
     )
 
 
@@ -218,6 +232,10 @@ class InvoiceUpsert:
     document_date: str | None = None
     recipient_label: str | None | _Unset = _UNSET
     paperless_voucher_ref: str | None | _Unset = _UNSET
+    # Zahlart (Schlüssel) und Fälligkeit (ISO-Datum) aus Paperless. Nur gesetzt, wenn dort ein
+    # auflösbarer Wert steht; sonst _UNSET und die lokale Angabe bleibt (Change zahlart-erkennen).
+    payment_method: str | None | _Unset = _UNSET
+    due_date: str | None | _Unset = _UNSET
 
 
 @dataclass(frozen=True)
@@ -1151,10 +1169,21 @@ class Repository:
             if not isinstance(value, _Unset):
                 # Leerer Text und None bedeuten beide „kein Wert“.
                 values[name] = value or None
+        if not isinstance(row.due_date, _Unset):
+            values["due_date"] = row.due_date or None
         existing = self._conn.execute(
             f"SELECT {_INVOICE_COLUMNS} FROM paperless_invoices WHERE paperless_id = ?",
             (row.paperless_id,),
         ).fetchone()
+        method = row.payment_method
+        if not isinstance(method, _Unset) and method:
+            # Ein Wert in Paperless gilt (D7). Stimmt er mit dem lokalen überein, bleiben
+            # Herkunft und Hinweis (auch "manual") stehen; sonst wird er mit Herkunft
+            # "paperless" übernommen und der Hinweis der früheren Erkennung verworfen.
+            if existing is None or existing["payment_method"] != method:
+                values["payment_method"] = method
+                values["payment_source"] = "paperless"
+                values["payment_hint"] = None
         if existing is not None:
             before = _parse_invoice(existing)
             if all(existing[name] == value for name, value in values.items()):
@@ -1198,6 +1227,7 @@ class Repository:
         "giro": "giro_status",
         "sevdesk": "sevdesk_status",
         "paid": "paid",
+        "due_date": "due_date",
     }
 
     def list_invoices(
@@ -1210,9 +1240,13 @@ class Repository:
         limit: int = 200,
         offset: int = 0,
         paid: bool | None = None,
+        payment_open: bool = False,
     ) -> list[PaperlessInvoice]:
         clauses: list[str] = []
         params: list[object] = []
+        if payment_open:
+            # „Zu überweisen“ (Change zahlart-erkennen D9): unbekannt gehört dazu, NULL nicht.
+            clauses.append("payment_method IN ('ueberweisung', 'unbekannt') AND paid = 0")
         if paid is not None:
             clauses.append("paid = ?")
             params.append(1 if paid else 0)
@@ -1227,6 +1261,9 @@ class Repository:
         order_dir = "DESC" if descending else "ASC"
         # Eindeutige Sekundärsortierung über id, damit die Reihenfolge stabil bleibt.
         order_by = f"ORDER BY {column} {order_dir}, id DESC"
+        if column == "due_date":
+            # Leere Fälligkeit steht in beiden Richtungen zuletzt.
+            order_by = f"ORDER BY due_date IS NULL, due_date {order_dir}, id DESC"
         params.extend([limit, offset])
         with self._lock:
             rows = self._conn.execute(
@@ -1235,6 +1272,78 @@ class Repository:
                 params,
             ).fetchall()
         return [_parse_invoice(r) for r in rows]
+
+    def invoices_without_payment_method(
+        self,
+        limit: int,
+        paperless_ids: Collection[int] | None = None,
+        prefer_last: Collection[int] = (),
+    ) -> list[PaperlessInvoice]:
+        """Rechnungen ohne erkannte Zahlart (payment_method IS NULL), älteste zuerst.
+
+        paperless_ids schränkt auf diese Paperless-Dokumente ein (z. B. die im Lauf
+        geladenen), damit in Paperless gelöschte Rechnungen den Nachlauf nicht verstopfen.
+        Rechnungen aus prefer_last (zuletzt gescheiterte Versuche) kommen ans Ende.
+        """
+        return self._invoices_by_payment(
+            "payment_method IS NULL", limit, paperless_ids, prefer_last
+        )
+
+    def invoices_with_unpushed_payment(
+        self,
+        limit: int,
+        paperless_ids: Collection[int] | None = None,
+        prefer_last: Collection[int] = (),
+    ) -> list[PaperlessInvoice]:
+        """Rechnungen mit lokal erkannter Zahlart (Herkunft text/einvoice), ältere zuerst.
+
+        Der Aufrufer prüft, ob die Zahlart in Paperless noch fehlt (Nachtrag, wenn das Feld
+        beim Erkennen nicht auflösbar war).
+        """
+        return self._invoices_by_payment(
+            "payment_method IS NOT NULL AND payment_source IN ('text', 'einvoice')",
+            limit,
+            paperless_ids,
+            prefer_last,
+        )
+
+    def _invoices_by_payment(
+        self,
+        where: str,
+        limit: int,
+        paperless_ids: Collection[int] | None,
+        prefer_last: Collection[int],
+    ) -> list[PaperlessInvoice]:
+        if limit <= 0:
+            return []
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT {_INVOICE_COLUMNS} FROM paperless_invoices WHERE {where} ORDER BY id"
+            ).fetchall()
+        picked = [
+            r for r in rows if paperless_ids is None or r["paperless_id"] in paperless_ids
+        ]
+        # Stabil: gescheiterte Rechnungen hinten, sonst bleibt die Reihenfolge nach id.
+        picked.sort(key=lambda r: r["id"] in prefer_last)
+        return [_parse_invoice(r) for r in picked[:limit]]
+
+    def set_payment_info(
+        self,
+        invoice_id: int,
+        method: str,
+        due_date: date | None,
+        source: str,
+        hint: str | None | _Unset = _UNSET,
+    ) -> None:
+        """Speichert Zahlart, Fälligkeit, Herkunft; ohne hint bleibt der Hinweis unverändert."""
+        fields: dict[str, object] = {
+            "payment_method": method,
+            "due_date": due_date.isoformat() if due_date else None,
+            "payment_source": source,
+        }
+        if not isinstance(hint, _Unset):
+            fields["payment_hint"] = hint
+        self.update_invoice(invoice_id, **fields)
 
     def update_invoice(self, invoice_id: int, **fields: object) -> None:
         if not fields:

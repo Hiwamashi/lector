@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Rechnungen — Lector{% endblock %}
-{# Elf Spalten passen nicht in das 1100px-Band, ohne dass der Titel zur Buchstabensäule wird. #}
+{# Zwölf Spalten passen nicht in das 1100px-Band, ohne dass der Titel zur Buchstabensäule wird. #}
 {% block container_class %} container--wide{% if panel_open %} has-panel{% endif %}{% endblock %}
 {% block content %}
 <h1>Rechnungen</h1>
@@ -40,9 +40,15 @@
       <input type="checkbox" name="review" value="1" {% if filters.review %}checked{% endif %} />
       Zu prüfen
     </label>
+    <label class="chip">
+      <input type="checkbox" name="zahlart" value="offen" {% if filters.zahlart %}checked{% endif %} />
+      Zu überweisen
+    </label>
   </fieldset>
+  {% if sort_explicit %}
   <input type="hidden" name="sort" value="{{ sort.key }}" />
   <input type="hidden" name="dir" value="{{ sort.dir }}" />
+  {% endif %}
   <button type="submit">Filtern</button>
 </form>
 
@@ -85,6 +91,8 @@
       {{ sort_th("title", "Titel") }}
       {{ sort_th("correspondent", "Korrespondent", true) }}
       {{ sort_th("amount", "Betrag") }}
+      <th class="col-secondary">Zahlart</th>
+      {{ sort_th("due_date", "Fälligkeit") }}
       <th class="col-secondary">Kontext</th>
       <th class="col-secondary">Abgleich</th>
       {{ sort_th("giro", "GiroCode", true) }}

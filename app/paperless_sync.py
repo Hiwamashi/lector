@@ -71,6 +71,7 @@ from .sevdesk_export_checks import (
     export_blockers,
 )
 from .sevdesk_matching import compute_matches
+from .zahlart import PAYMENT_LABELS, PAYMENT_METHODS, detect
 
 log = logging.getLogger("lector.paperless_sync")
 
@@ -280,6 +281,16 @@ def _recipient_cache_complete(cache: RecipientCache | None) -> bool:
     )
 
 
+def _iso_date_or_none(value: object) -> str | None:
+    """ISO-Datum (JJJJ-MM-TT) aus einem Custom-Field-Wert; alles andere ergibt None."""
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)[:10]).isoformat()
+    except ValueError:
+        return None
+
+
 def _parse_paperless_date(value: str | None) -> datetime | None:
     if not value:
         return None
@@ -346,6 +357,21 @@ class PaperlessSync:
         self.settings = settings
         self.repo = repo
         self._ids: dict[str, int | None] | None = None
+        # Zahlart-Auswahlfeld samt Zuordnung Schlüssel <-> Options-ID (Change zahlart-erkennen);
+        # wird mit den IDs in _resolve gefüllt. None = Feld nicht auflösbar.
+        self._payment_field: SelectField | None = None
+        self._payment_option_by_key: dict[str, str] = {}
+        self._payment_key_by_option: dict[str, str] = {}
+        # Im laufenden Sync geladene Dokumente (für den Nachlauf der Zahlart, ohne Extra-Abruf).
+        self._run_docs: dict[int, PaperlessDocument] = {}
+        # True, wenn das Auflösen der Zahlart-Felder mit einem Fehler scheiterte (nicht: Feld
+        # fehlt ohne Auto-Anlage). Dann wird nichts erkannt und gespeichert.
+        self._payment_error = False
+        # Rechnungen, deren Erkennung oder Rückschrieb im Prozess scheiterte: sie kommen im
+        # Nachlauf ans Ende der Portion. Rechnungen, deren E-Rechnung nicht lesbar war, werden
+        # nicht erneut heruntergeladen.
+        self._payment_failed: set[int] = set()
+        self._einvoice_failed: set[int] = set()
         self._lock = asyncio.Lock()
         # Empfänger-Feature: aufgelöstes select-Feld + Korrespondenten-Map (lazy gecacht).
         self._recipient_field: SelectField | None = None
@@ -447,8 +473,62 @@ class PaperlessSync:
         ids["cf_sevdesk_id"] = await self._field_id(client, s.cf_sevdesk_id, CF_TYPE_STRING)
         ids["cf_exported_at"] = await self._field_id(client, s.cf_exported_at, CF_TYPE_DATE)
         ids["cf_paid"] = await self._field_id(client, s.cf_paid, CF_TYPE_BOOLEAN)
-        self._ids = ids
+        await self._resolve_payment_fields(client, ids)
+        # Nur gecacht, wenn das Zahlart-Feld aufgelöst ist. Sonst (Fehler oder Feld fehlt) wird
+        # im nächsten Lauf erneut aufgelöst; so greift ein später angelegtes Feld ohne Neustart.
+        if self._payment_field is not None:
+            self._ids = ids
         return ids
+
+    async def _resolve_payment_fields(
+        self, client: PaperlessClient, ids: dict[str, int | None]
+    ) -> None:
+        """Löst Zahlart (select) und Fälligkeit (date) auf; Fehler dabei stoppen den Sync nicht.
+
+        Fehlende Optionen ergänzt Lector nur bei PAPERLESS_AUTO_CREATE_FIELDS. Lässt sich ein
+        Feld nicht auflösen, bleibt es None: Es wird nichts nach Paperless geschrieben, die
+        Erkennung speichert aber trotzdem lokal.
+        """
+        s = self.settings
+        self._payment_field = None
+        self._payment_error = False
+        self._payment_option_by_key = {}
+        self._payment_key_by_option = {}
+        ids["cf_payment_method"] = None
+        ids["cf_due_date"] = None
+        try:
+            field = await client.ensure_select_field(
+                s.cf_payment_method,
+                list(PAYMENT_LABELS.values()),
+                create=s.paperless_auto_create_fields,
+            )
+            if field is not None:
+                by_label = {label.casefold(): opt for label, opt in field.label_to_id.items()}
+                for key, label in PAYMENT_LABELS.items():
+                    option = by_label.get(label.casefold())
+                    if option is not None:
+                        self._payment_option_by_key[key] = option
+                        self._payment_key_by_option[option] = key
+                    else:
+                        log.warning(
+                            "Option '%s' fehlt im Feld '%s' (Auto-Anlage deaktiviert)",
+                            label,
+                            s.cf_payment_method,
+                        )
+                self._payment_field = field
+                ids["cf_payment_method"] = field.field_id
+        except httpx.TransportError:
+            raise
+        except Exception as exc:
+            self._payment_error = True
+            log.warning("Zahlart-Feld '%s' nicht auflösbar: %s", s.cf_payment_method, exc)
+        try:
+            ids["cf_due_date"] = await self._field_id(client, s.cf_due_date, CF_TYPE_DATE)
+        except httpx.TransportError:
+            raise
+        except Exception as exc:
+            self._payment_error = True
+            log.warning("Fälligkeits-Feld '%s' nicht auflösbar: %s", s.cf_due_date, exc)
 
     async def _field_id(self, client: PaperlessClient, name: str, dtype: str) -> int | None:
         if self.settings.paperless_auto_create_fields:
@@ -498,6 +578,9 @@ class PaperlessSync:
                         client, ids, corr_map, recipient_field
                     )
                     seconds["invoices"] = time.monotonic() - started
+                    started = time.monotonic()
+                    await self._backfill_payment_methods(client, ids, self._run_docs)
+                    seconds["payment"] = time.monotonic() - started
                     started = time.monotonic()
                     stats["tag"] = await self._sync_sevdesk_tag(
                         client, ids, corr_map, recipient_field
@@ -582,7 +665,38 @@ class PaperlessSync:
                     value = str(raw).strip() if raw is not None else None
                     break
             mirrored["paperless_voucher_ref"] = value or None
+        # Zahlart und Fälligkeit: nur ein auflösbarer, gesetzter Wert aus Paperless gilt; ein
+        # leeres Feld lässt die lokale Angabe stehen (die Erkennung füllt es, siehe D7).
+        if self._payment_field is not None:
+            option_id = client.select_value(doc, self._payment_field.field_id)
+            if option_id:
+                key = self._payment_key_by_option.get(option_id)
+                if key is not None:
+                    mirrored["payment_method"] = key
+                else:
+                    log.warning(
+                        "Zahlart-Option %s an Dokument %s nicht auflösbar, lokal unverändert",
+                        option_id,
+                        doc.id,
+                    )
+        # Fälligkeit: Steht die Zahlart in Paperless, gilt auch ein leeres "Fällig am" (lokal
+        # leeren). Ohne Zahlart in Paperless zählt nur ein gesetztes Datum.
+        if ids.get("cf_due_date") is not None:
+            due = self._due_of(doc, ids)
+            if due is not None or "payment_method" in mirrored:
+                mirrored["due_date"] = due
         return mirrored
+
+    @staticmethod
+    def _due_of(doc: PaperlessDocument, ids: dict[str, int | None]) -> str | None:
+        """ISO-Datum aus dem Feld "Fällig am" des Dokuments, sonst None."""
+        due_field_id = ids.get("cf_due_date")
+        if due_field_id is None:
+            return None
+        for cf in doc.custom_fields:
+            if int(cf.get("field")) == due_field_id:
+                return _iso_date_or_none(cf.get("value"))
+        return None
 
     async def _sync_invoices(
         self,
@@ -592,6 +706,7 @@ class PaperlessSync:
         recipient_field: SelectField | None = None,
     ) -> _StepStats:
         stats = _StepStats()
+        self._run_docs = {}
         doctype_id = ids.get("doctype")
         if doctype_id is None:
             log.warning(
@@ -601,6 +716,7 @@ class PaperlessSync:
             return stats
         # Phase 1: Angaben sammeln (Korrespondentenname ggf. per await, kein DB-Schreiben).
         docs = _unique_docs(await client.list_documents(document_type_id=doctype_id))
+        self._run_docs = {doc.id: doc for doc in docs}
         rows = [
             await self._upsert_row(client, ids, doc, corr_map, recipient_field) for doc in docs
         ]
@@ -624,7 +740,246 @@ class PaperlessSync:
                 self.repo.add_invoice_event(outcome.invoice_id, InvoiceEventType.SYNCED)
             if before is None or before.giro_status == GiroStatus.NONE:
                 await self._extract_and_store(client, ids, outcome.invoice_id, doc, corr_map)
+            # Neue Rechnung ohne Zahlart in Paperless: erkennen und zurückschreiben. Der
+            # Altbestand ohne Zahlart läuft in Portionen über _backfill_payment_methods.
+            if before is None and not self._paperless_has_payment(client, doc):
+                await self._detect_and_store_payment(client, ids, outcome.invoice_id, doc)
         return stats
+
+    # ---- Zahlart und Fälligkeit (Change zahlart-erkennen) -----------------
+
+    def _paperless_has_payment(self, client: PaperlessClient, doc: PaperlessDocument) -> bool:
+        """True, wenn am Dokument in Paperless schon eine Zahlart steht (auflösbar oder nicht)."""
+        if self._payment_field is None:
+            return False
+        return bool(client.select_value(doc, self._payment_field.field_id))
+
+    async def _einvoice_xml(
+        self, client: PaperlessClient, doc: PaperlessDocument, inv: PaperlessInvoice
+    ) -> bytes | None:
+        """XML der E-Rechnung, falls das Dokument eine ist; sonst None (kein Abruf).
+
+        Ein gescheiterter Abruf wird je Rechnung und Prozess nicht wiederholt.
+        """
+        name = (doc.original_file_name or "").lower()
+        if inv.source != "einvoice" and not name.endswith(".xml"):
+            return None
+        if inv.id in self._einvoice_failed:
+            return None
+        try:
+            content, filename = await client.download_original(doc.id)
+            if filename.lower().endswith(".xml"):
+                return content
+            return extract_embedded_invoice_xml(content)
+        except httpx.TransportError:
+            raise
+        except Exception:
+            self._einvoice_failed.add(inv.id)
+            log.exception("E-Rechnung zu Dokument %s nicht lesbar, nur Textlauf", doc.id)
+            return None
+
+    async def _push_payment(
+        self,
+        client: PaperlessClient,
+        ids: dict[str, int | None],
+        inv: PaperlessInvoice,
+        doc: PaperlessDocument,
+        method: str,
+        due: date | None,
+        source: str,
+        hint: str | None,
+        *,
+        store: bool,
+    ) -> bool:
+        """Schreibt eine erkannte Zahlart nach Paperless, aber nur in ein noch leeres Feld.
+
+        Das Dokument wird dafür frisch geladen: Steht dort inzwischen eine Zahlart, wird sie
+        lokal übernommen (Herkunft "paperless") und nichts geschrieben. Mit store=True
+        speichert die Methode das Ergebnis lokal; mit store=False (Nachtrag) steht es lokal
+        schon. Rückgabe False: nichts erledigt, die Rechnung bleibt für einen späteren Lauf.
+        """
+        pf = self._payment_field
+        option = self._payment_option_by_key.get(method)
+        if pf is not None and option is not None:
+            fresh = await client.get_document(doc.id)
+            current = client.select_value(fresh, pf.field_id)
+            if current:
+                key = self._payment_key_by_option.get(current)
+                if key is None:
+                    log.warning(
+                        "Zahlart-Option %s an Dokument %s nicht auflösbar, nichts geschrieben",
+                        current,
+                        doc.id,
+                    )
+                    return False
+                fresh_due = self._due_of(fresh, ids)
+                self.repo.set_payment_info(
+                    inv.id,
+                    key,
+                    date.fromisoformat(fresh_due) if fresh_due else None,
+                    "paperless",
+                    None,
+                )
+                return True
+            values: dict[int, object] = {pf.field_id: option}
+            due_field_id = ids.get("cf_due_date")
+            if due is not None and due_field_id is not None:
+                values[due_field_id] = due.isoformat()
+            await client.set_custom_fields(doc.id, values)
+        elif pf is not None:
+            log.warning(
+                "Zahlart '%s' hat in Paperless keine Option, nichts geschrieben", method
+            )
+            return False
+        if store:
+            self.repo.set_payment_info(inv.id, method, due, source, hint)
+        return True
+
+    async def _detect_and_store_payment(
+        self,
+        client: PaperlessClient,
+        ids: dict[str, int | None],
+        invoice_id: int,
+        doc: PaperlessDocument,
+        inv: PaperlessInvoice | None = None,
+    ) -> bool:
+        """Erkennt Zahlart und Fälligkeit, schreibt sie nach Paperless und speichert sie lokal.
+
+        Schlägt das Schreiben fehl oder ist das Zahlart-Feld wegen eines Fehlers nicht
+        auflösbar, bleibt die lokale Zahlart leer; der Nachlauf versucht es später erneut.
+        Fehlt das Feld ohne Auto-Anlage, wird nur lokal gespeichert (der Nachtrag schreibt
+        später). Eine vorhandene (auch manuelle) Zahlart wird nie überschrieben.
+        """
+        if self._payment_error:
+            return False
+        inv = inv or self.repo.get_invoice(invoice_id)
+        if inv is None or inv.payment_method is not None:
+            return False
+        try:
+            xml = await self._einvoice_xml(client, doc, inv)
+            created = _parse_paperless_date(doc.created)
+            result = detect(
+                doc.content or "",
+                einvoice_xml=xml,
+                document_date=created.date() if created else None,
+            )
+            ok = await self._push_payment(
+                client, ids, inv, doc, result.method, result.due_date, result.source,
+                result.hint, store=True,
+            )
+        except httpx.TransportError:
+            raise
+        except Exception:
+            log.exception("Zahlart für Dokument %s fehlgeschlagen", doc.id)
+            ok = False
+        if ok:
+            self._payment_failed.discard(inv.id)
+        else:
+            self._payment_failed.add(inv.id)
+        return ok
+
+    async def _backfill_payment_methods(
+        self,
+        client: PaperlessClient,
+        ids: dict[str, int | None],
+        docs: dict[int, PaperlessDocument],
+    ) -> int:
+        """Erkennt die Zahlart für bis zu PAYMENT_BACKFILL_BATCH Rechnungen ohne Zahlart.
+
+        Der Text kommt aus der im Lauf geladenen Dokumentenliste (kein Extra-Abruf). Dokumente,
+        an denen in Paperless schon eine Zahlart steht, bleiben außen vor. Gescheiterte
+        Rechnungen kommen ans Ende der Portion, damit sie den Nachlauf nicht blockieren.
+        Danach trägt der Nachtrag lokal erkannte Werte nach, die in Paperless noch fehlen.
+        """
+        if self._payment_error:
+            return 0
+        batch = self.settings.payment_backfill_batch
+        eligible = {
+            doc_id for doc_id, doc in docs.items() if not self._paperless_has_payment(client, doc)
+        }
+        todo = self.repo.invoices_without_payment_method(
+            batch, paperless_ids=eligible, prefer_last=self._payment_failed
+        )
+        done = 0
+        for inv in todo:
+            doc = docs[inv.paperless_id]
+            if await self._detect_and_store_payment(client, ids, inv.id, doc, inv):
+                done += 1
+        if todo:
+            log.info("Zahlart nachgetragen: %s von %s Rechnungen", done, len(todo))
+        if self._payment_field is not None:
+            await self._push_local_payments(client, ids, docs, eligible, batch)
+        return done
+
+    async def _push_local_payments(
+        self,
+        client: PaperlessClient,
+        ids: dict[str, int | None],
+        docs: dict[int, PaperlessDocument],
+        eligible: set[int],
+        batch: int,
+    ) -> int:
+        """Schreibt lokal erkannte Zahlarten nach Paperless, wo das Feld dort noch leer ist.
+
+        Fall: Das Feld fehlte beim Erkennen (Auto-Anlage aus) und wurde später angelegt.
+        Gleiche Portion wie der Nachlauf, nur Dokumente des Laufs.
+        """
+        todo = self.repo.invoices_with_unpushed_payment(
+            batch, paperless_ids=eligible, prefer_last=self._payment_failed
+        )
+        done = 0
+        for inv in todo:
+            try:
+                ok = await self._push_payment(
+                    client, ids, inv, docs[inv.paperless_id], inv.payment_method,
+                    inv.due_date, inv.payment_source or "text", inv.payment_hint, store=False,
+                )
+            except httpx.TransportError:
+                raise
+            except Exception:
+                log.exception("Nachtrag der Zahlart für Dokument %s gescheitert", inv.paperless_id)
+                ok = False
+            if ok:
+                self._payment_failed.discard(inv.id)
+                done += 1
+            else:
+                self._payment_failed.add(inv.id)
+        return done
+
+    async def set_payment_method(
+        self, invoice_id: int, method: str, due_date: date | None
+    ) -> bool:
+        """Korrektur von Hand: schreibt Zahlart und Fälligkeit nach Paperless und lokal.
+
+        Herkunft ist danach "manual", der Hinweis bleibt unverändert. Scheitert das Schreiben
+        nach Paperless, wird die Ausnahme weitergereicht und lokal nichts geändert (sonst
+        überschriebe der nächste Sync die Korrektur mit dem alten Paperless-Wert). Ist das
+        Feld oder die Option in Paperless nicht vorhanden, gibt es einen ValueError mit
+        verständlicher Meldung, ebenfalls ohne lokale Änderung.
+        Rückgabe False bei unbekannter Rechnung; ungültige Zahlart wirft ValueError.
+        """
+        if method not in PAYMENT_METHODS:
+            raise ValueError(f"Unbekannte Zahlart: {method!r}")
+        inv = self.repo.get_invoice(invoice_id)
+        if inv is None:
+            return False
+        if self.enabled:
+            name = self.settings.cf_payment_method
+            async with self._paperless() as client:
+                ids = await self._resolve(client)
+                if self._payment_field is None:
+                    raise ValueError(f"Das Paperless-Feld ‚{name}‘ ist nicht auflösbar")
+                option = self._payment_option_by_key.get(method)
+                if option is None:
+                    raise ValueError(
+                        f"Option ‚{PAYMENT_LABELS[method]}‘ fehlt im Paperless-Feld ‚{name}‘"
+                    )
+                values: dict[int, object] = {self._payment_field.field_id: option}
+                if ids.get("cf_due_date") is not None:
+                    values[ids["cf_due_date"]] = due_date.isoformat() if due_date else None
+                await client.set_custom_fields(inv.paperless_id, values)
+        self.repo.set_payment_info(invoice_id, method, due_date, "manual")
+        return True
 
     async def _upsert_row(
         self,

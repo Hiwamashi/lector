@@ -630,6 +630,7 @@ Authorization: Bearer <token>
 
 - `q`: Suchtext, höchstens 200 Zeichen (sonst 422 `invalid_request`).
 - `open`: `true` liefert nur Rechnungen, die noch nicht überwiesen sind.
+- `zahlart`: `offen` liefert nur Rechnungen „zu überweisen“ (Zahlart Überweisung oder unbekannt, nicht überwiesen). Ohne eigenes `sort` ist die Sortierung Fälligkeit aufsteigend, leere Fälligkeit zuletzt. Der Filter wirkt in SQL vor der Obergrenze, kombinierbar mit `open`. Die Grenze ist `limit` (Standard 200, 1 bis 200); mit `offset` blättern.
 - `sort`: `date` (Standard), `title`, `correspondent`, `amount`, `giro`, `sevdesk`, `paid`. Unbekannte Werte gelten als `date`.
 - `dir`: `asc` oder `desc` (Standard `desc`; alles außer `asc` gilt als `desc`).
 - `limit`: Einträge pro Anfrage (1–200, Standard 200). Wird auf diesen Bereich begrenzt, größere oder kleinere Werte werden nicht abgelehnt.
@@ -665,6 +666,7 @@ Antwort (200), gekürzt. Werte sind Beispiele:
 - `limit`, `offset`, `truncated`: Die Seite umfasst höchstens `limit` Rechnungen ab `offset` und nennt die tatsächlich verwendeten Werte. `truncated` ist genau dann `true`, wenn nach dieser Seite weitere Rechnungen folgen (der Server lädt eine Zeile mehr). Der Filter `open` greift schon vor der Seitengrenze.
 - **Blättern:** Die Folgeseite ist `offset = offset + limit`, bis `truncated` `false` ist. Die Sortierung hat als Nachrang die Rechnungs-`id`, daher überschneiden sich Seiten auch bei gleichem Datum nicht. Ohne `limit` und `offset` bleibt der Aufruf wie bisher (erste 200).
 - `giro_status`: `none`, `ready`, `edited`, `failed`.
+- `payment_method`, `due_date`, `payment_source`: Zahlart (`ueberweisung`, `lastschrift`, `karte_paypal`, `bezahlt`, `unbekannt`), Fälligkeit (ISO-Datum) und Herkunft (`einvoice`, `text`, `manual`, `paperless`). `null`, solange nichts erkannt ist. `payment_hint` steht nur im Detail: der Textausschnitt, aus dem die Zahlart erkannt wurde. Fremdtext, nur anzeigen. Erläuterung: [paperless-integration/zahlart.md](paperless-integration/zahlart.md).
 - `sevdesk_status`: `none`, `queued`, `exporting`, `exported`, `failed`, `uncertain`, `review`, `dismissed`.
 - `sevdesk` (nur bei aktivem SevDesk): `context` (`bucket`: `it`, `unsure`, `not_it` oder `unknown`; `confidence`, `source`, `detail`), `match` (`state`, `voucher_id`, `score`), `blockers` (`hard`, `reasons`).
 - `match.state`: `unavailable`, `in_sevdesk`, `missing_in_sevdesk`, `possible_duplicate`, `no_amount`, `no_match`.
@@ -706,6 +708,27 @@ Content-Type: application/json
 Felder: `creditor_name`, `iban`, `bic`, `purpose` (Text), `amount` (endliche Zahl, auf zwei Nachkommastellen gerundet). Fehlende oder leere Felder werden gelöscht. Eine ungültige IBAN speichert Lector trotzdem; der GiroCode-Stand wird dann `failed` und `epc_payload` ist `null`. Antwort (200): das Rechnungsdetail. **Fehler:** 404 `not_found`, 422 `invalid_request` (z. B. `amount` nicht endlich).
 
 Die IBAN im Beispiel ist ein Platzhalter.
+
+#### Zahlart korrigieren
+
+```
+PUT /api/v1/invoices/{invoice_id}/payment-method
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+```json
+{
+  "payment_method": "lastschrift",
+  "due_date": "2027-01-15"
+}
+```
+
+Felder: `payment_method` (Pflicht; `ueberweisung`, `lastschrift`, `karte_paypal`, `bezahlt` oder `unbekannt`). `due_date` ist ein ISO-Datum oder `null`; `null` oder ein fehlendes Feld löscht die Fälligkeit.
+
+Zuerst schreibt Lector Zahlart und Fälligkeit nach Paperless, dann speichert es lokal mit Herkunft `manual`. Antwort (200): das Rechnungsdetail.
+
+**Fehler:** 404 `not_found` (Rechnung nicht gefunden), 422 `invalid_request` (ungültige Zahlart oder ungültiges Datum), 409 `payment_field_missing` (Feld oder Option fehlt in Paperless oder ist nicht auflösbar; lokal nichts geändert), 502 `paperless_unavailable` (Paperless nicht erreichbar; lokal nichts geändert). Fachlich wie in der Weboberfläche, siehe [paperless-integration/zahlart.md](paperless-integration/zahlart.md#korrektur-von-hand).
 
 #### Überwiesen
 

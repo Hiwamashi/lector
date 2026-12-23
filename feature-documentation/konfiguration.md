@@ -80,6 +80,16 @@ sie nicht ausgelöst. Die Konfidenzschwelle wirkt nur auf die Anzeige und den Fi
 Für Rechnungen im Status `uncertain` gelten Belege ohne Summe als Kandidaten. Die Mindest-Score-
 Schwelle gilt dafür genauso (siehe [sevdesk-abgleich.md](paperless-integration/sevdesk-abgleich.md)).
 
+## Zahlart und Fälligkeit (Paperless-Integration)
+
+Gilt nur mit `FEATURE_PAPERLESS_SYNC`. Erläuterung in [paperless-integration/zahlart.md](paperless-integration/zahlart.md).
+
+| ENV | Default | Bedeutung |
+|---|---|---|
+| `CF_PAYMENT_METHOD` | `Zahlart` | Name des Auswahlfeldes „Zahlart“ in Paperless. Optionen: Überweisung, Lastschrift, Karte/PayPal, Bereits bezahlt, Unbekannt. Fehlen Feld oder Optionen, legt Lector sie nur bei `PAPERLESS_AUTO_CREATE_FIELDS=true` an |
+| `CF_DUE_DATE` | `Fällig am` | Name des Datumsfeldes für die Fälligkeit in Paperless |
+| `PAYMENT_BACKFILL_BATCH` | `50` | Rechnungen ohne Zahlart, die ein Sync-Lauf nachträglich erkennt (mindestens 1) |
+
 ## Hinweise
 
 - `get_settings()` ist `lru_cache`-gecached; in Tests `get_settings.cache_clear()` aufrufen,

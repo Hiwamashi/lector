@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 
 
@@ -170,6 +170,12 @@ class PaperlessInvoice:
     paperless_voucher_ref: str | None = None
     # Grund, warum die Rechnung den Status `review` hat.
     review_reason: str | None = None
+    # Zahlart (Schlüssel aus app/zahlart.py), Herkunft (einvoice|text|manual|paperless), der
+    # gefundene Satz und die Fälligkeit. None bei payment_method = noch nicht erkannt.
+    payment_method: str | None = None
+    payment_source: str | None = None
+    payment_hint: str | None = None
+    due_date: date | None = None
 
 
 class MatchKind(StrEnum):

@@ -76,6 +76,8 @@ Zeile zeigt Einstufung, Abgleich und Exportsperren. Die Berechnung liegt in
 | Titel | Link zur Dokumentansicht `/paperless/{paperless_id}`; mit Seitenleiste öffnet ein Klick die Leiste | immer |
 | Korrespondent | Name | immer |
 | Betrag | Betrag mit Währung | immer |
+| Zahlart | Zahlart als Bezeichnung, „—“ solange sie nicht erkannt ist. „Unbekannt“ ist gedämpft | immer |
+| Fällig | Fälligkeitsdatum. Überfällige Angaben (vor heute, Zahlart Überweisung oder unbekannt, nicht überwiesen) sind hervorgehoben | immer |
 | Kontext | Bereichslabel, Konfidenz, Quelle | siehe [kontext-einstufung.md](kontext-einstufung.md) |
 | Abgleich | Zustand mit Beleg-ID und ggf. Score | siehe [sevdesk-abgleich.md](sevdesk-abgleich.md) |
 | GiroCode | Zahldaten-Status | immer |
@@ -104,6 +106,7 @@ Alle Filter sind kombinierbar (UND). Die Parameter stehen in der URL:
 | Zu prüfen | `review=1` | SevDesk-Status `review` (Filter in SQL) |
 | SevDesk-Status | `sevdesk=<status>` | Auswahl aus den Statuswerten (SQL) |
 | Suche | `q=<text>` | Titel oder Korrespondent (SQL) |
+| Zu überweisen | `zahlart=offen` | Zahlart Überweisung oder unbekannt und nicht überwiesen. Ohne eigene Sortierung nach Fälligkeit, früheste zuerst, leere Fälligkeit zuletzt. Wirkt in SQL (`Repository.list_invoices(payment_open=…)`). Ladegrenze wie bei der ungefilterten Liste (200, `UNFILTERED_LIMIT`), da der Filter kein Python-Filter ist |
 
 Sortierung (`sort`, `dir`) und die Filter bleiben beim Sortieren, beim Live-Refresh und bei der
 Rückkehr über das Feld `back` erhalten.
@@ -185,10 +188,11 @@ oben in `partials/invoice_notices.html`. Der Rechnungsbereich zeigt zusätzlich 
 - **Zuletzt geändert:** Eintrag in den Rechnungsangaben (`partials/invoice_sections.html`) mit dem Wert
   der Spalte `last_synced_at`. Die Spalte heißt historisch so, bedeutet aber „zuletzt geändert“. Sie
   wird nur gesetzt, wenn der Sync die Rechnung neu anlegt oder eine ihrer gespiegelten Angaben (Titel,
-  Korrespondent, Rechnungsdatum, Empfänger, Beleg-Vermerk) ändert. Ein Lauf ohne Änderung verschiebt
+  Korrespondent, Rechnungsdatum, Empfänger, Beleg-Vermerk, Zahlart, Fälligkeit) ändert. Ein Lauf ohne Änderung verschiebt
   den Zeitpunkt nicht. Werte aus der Zeit vor dem Change `paperless-sync-ohne-stillstand` bleiben
   erhalten und zeigen den letzten Lauf, bis sich die Rechnung ändert. Der Eintrag hieß vorher
   „Zuletzt synchronisiert“.
+- **Zahlart und Fälligkeit:** Abschnitt „Zahlart“ (`partials/invoice_sections.html`) mit der Zahlart, der Herkunft (aus E-Rechnung, aus dem Text, von Hand, aus Paperless), der Fälligkeit (überfällig hervorgehoben) und dem Hinweis aus dem Text. Darunter das Formular „Zahlart korrigieren“ mit Auswahl und Datum. Es speichert von Hand mit Herkunft „von Hand“ und schreibt zuerst nach Paperless. Details: [zahlart.md](zahlart.md#korrektur-von-hand).
 - **Rückfrage** (`?ask=1`): Box „Vor dem Export klären“ mit den Gründen und dem Knopf
   „Trotzdem exportieren“. Die Gründe werden bei jedem Aufruf neu berechnet. Der Block bleibt beim
   Live-Refresh stehen und verschwindet, sobald nichts mehr zu klären ist.
