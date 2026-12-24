@@ -15,7 +15,8 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from html import escape as html_escape
 from pathlib import Path
 from typing import Annotated, BinaryIO
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
@@ -126,6 +127,7 @@ from .repository import Repository
 from .sevdesk_export_checks import ExportStatus
 from .sevdesk_matching import MatchState
 from .worker import Worker
+from .zahlart import PAYMENT_LABELS, PAYMENT_METHODS
 from .zeit import ortszeit
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -213,12 +215,29 @@ EVENT_LABELS = {
     InvoiceEventType.VOUCHERS_SYNCED: "SevDesk-Belege abgerufen",
 }
 
+# Herkunft der Zahlart (Change zahlart-erkennen), nicht zu verwechseln mit der der Zahldaten.
+PAYMENT_METHOD_SOURCE_LABELS = {
+    "einvoice": "aus E-Rechnung",
+    "text": "aus dem Text erkannt",
+    "manual": "von Hand",
+    "paperless": "aus Paperless",
+}
+
 PAYMENT_SOURCE_LABELS = {
     "ocr": "Aus dem Dokumenttext",
     "einvoice": "Aus der E-Rechnung",
     "manual": "Von Hand eingetragen",
     "error": "Nicht ermittelbar",
 }
+
+
+def _is_overdue(inv) -> bool:
+    """Fällig vor heute, noch zu überweisen (Überweisung oder unbekannt) und nicht überwiesen."""
+    if inv.due_date is None or inv.paid:
+        return False
+    if inv.payment_method not in ("ueberweisung", "unbekannt"):
+        return False
+    return inv.due_date < ortszeit(datetime.now(UTC)).date()
 
 
 def _label(mapping: dict) -> Callable[[object], str]:
@@ -298,9 +317,11 @@ def _fmt_dt(value: datetime | None) -> str:
     return ortszeit(value).strftime("%d.%m.%Y %H:%M")
 
 
-def _fmt_date(value: datetime | None) -> str:
+def _fmt_date(value: datetime | date | None) -> str:
     if value is None:
         return "—"
+    if not isinstance(value, datetime):  # reines Datum (Fälligkeit): keine Zeitzone
+        return value.strftime("%d.%m.%Y")
     return ortszeit(value).strftime("%d.%m.%Y")
 
 
@@ -447,6 +468,10 @@ templates.env.filters["fmt_amount_input"] = _fmt_amount_input
 templates.env.filters["doc_type_label"] = _label(DOC_TYPE_LABELS)
 templates.env.filters["event_label"] = _label(EVENT_LABELS)
 templates.env.filters["payment_source_label"] = _label(PAYMENT_SOURCE_LABELS)
+templates.env.filters["payment_method_source_label"] = _label(PAYMENT_METHOD_SOURCE_LABELS)
+templates.env.filters["payment_label"] = _label(PAYMENT_LABELS)
+templates.env.filters["is_overdue"] = _is_overdue
+templates.env.globals["payment_labels"] = PAYMENT_LABELS
 templates.env.globals["status_labels"] = STATUS_LABELS
 templates.env.globals["paperless_link_labels"] = PAPERLESS_LINK_LABELS
 templates.env.globals["sevdesk_labels"] = SEVDESK_LABELS
@@ -1415,7 +1440,7 @@ async def document_discard(request: Request, document_id: int):
 
 
 # Parameter, die eine Rückkehr zur Übersicht mit denselben Filtern/Sortierung tragen darf.
-_OVERVIEW_PARAMS = ("q", "sevdesk", "ctx", "open", "dup", "review", "sort", "dir")
+_OVERVIEW_PARAMS = ("q", "sevdesk", "ctx", "open", "dup", "review", "zahlart", "sort", "dir")
 
 
 def _overview_back(back: str | None) -> str:
@@ -1446,6 +1471,7 @@ def _overview_params(
     open_: str | None = Query(None, alias="open"),
     dup: str | None = Query(None),
     review: str | None = Query(None),
+    zahlart: str | None = Query(None),
     sort: str | None = Query(None),
     dir: str | None = Query(None),
     doc: int | None = Query(None),
@@ -1457,6 +1483,7 @@ def _overview_params(
         "open_": open_,
         "dup": dup,
         "review": review,
+        "zahlart": zahlart,
         "sort": sort,
         "dir": dir,
         "doc": doc,
@@ -2089,6 +2116,37 @@ async def invoice_match_decision(
     result = sync.decide_voucher_match(inv, voucher_id, decision == "confirm")
     if result == MatchDecision.NOT_OPEN:
         return HTMLResponse("Kein offener Treffer für dieses Paar", status_code=404)
+    return _invoice_redirect(request, invoice_id, back=back)
+
+
+@app.post("/invoices/{invoice_id}/payment-method")
+async def invoice_payment_method(
+    request: Request,
+    invoice_id: int,
+    payment_method: str = Form(""),
+    due_date: str = Form(""),
+    back: str = Form(""),
+):
+    """Korrigiert Zahlart und Fälligkeit von Hand (Herkunft „manual“, Change zahlart-erkennen).
+
+    Schreibt zuerst nach Paperless; scheitert das, fängt der `httpx.HTTPError`-Handler es als
+    Meldung ab und lokal bleibt alles beim Alten.
+    """
+    if payment_method not in PAYMENT_METHODS:
+        return HTMLResponse("Unbekannte Zahlart", status_code=400)
+    due: date | None = None
+    if due_date.strip():
+        try:
+            due = date.fromisoformat(due_date.strip())
+        except ValueError:
+            return HTMLResponse("Ungültiges Fälligkeitsdatum", status_code=400)
+    sync: PaperlessSync = request.app.state.sync
+    try:
+        found = await sync.set_payment_method(invoice_id, payment_method, due)
+    except ValueError as exc:  # Feld oder Option fehlt in Paperless: Meldung, nichts gespeichert
+        return HTMLResponse(f'<p class="alert">{html_escape(str(exc))}</p>', status_code=409)
+    if not found:
+        return HTMLResponse("Rechnung nicht gefunden", status_code=404)
     return _invoice_redirect(request, invoice_id, back=back)
 
 

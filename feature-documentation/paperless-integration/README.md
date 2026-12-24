@@ -46,6 +46,7 @@ Rechnungen `queued`. Die Prüfungen laufen in beiden Wegen gleich (siehe
 | Datei | Funktion |
 |---|---|
 | [girocode.md](girocode.md) | `app/girocode.py` — Zahldaten-Extraktion + EPC069-12-QR |
+| [zahlart.md](zahlart.md) | `app/zahlart.py` — Zahlart und Fälligkeit (Erkennung), Paperless-Felder, Nachlauf, Korrektur von Hand, Filter „Zu überweisen“ |
 | [paperless-client.md](paperless-client.md) | `app/paperless.py` — REST-Client (lesen/zurückschreiben) |
 | [sevdesk-export.md](sevdesk-export.md) | `app/sevdesk.py` — Beleg-Upload nach SevDesk, Belegposition, Abruf der Belege (`list_vouchers`) |
 | [sevdesk-abgleich.md](sevdesk-abgleich.md) | `app/sevdesk_matching.py` — Belegabzug, sichere und ähnliche Treffer, Entscheidungen, Anzeigezustand |
@@ -54,7 +55,7 @@ Rechnungen `queued`. Die Prüfungen laufen in beiden Wegen gleich (siehe
 | [rechnungs-ui.md](rechnungs-ui.md) | Rechnungs-UI: Export-Übersicht, Dokumentdatum, Spalten-Sortierung, Dokumentvorschau |
 | [empfaenger-zuordnung.md](empfaenger-zuordnung.md) | Empfänger pro Dokument (select-Feld) + KI-Vorschlag inkl. IT-Wahrscheinlichkeit (`app/recipient_llm.py`) |
 | [archiv.md](archiv.md) | `app/main.py` (Routen `/archiv`, `/fragment/archiv`), `app/paperless_sync.py` (`list_archive`), `app/paperless.py` (`search_documents` mit Filtern), `app/templates/archive.html` | Archiv: alle Paperless-Dokumente mit Suche, Filtern, Sortierung, Seiten und Seitenleiste, lesend |
-$1| [metadaten-pflege.md](metadaten-pflege.md) | `app/paperless_sync.py` (`save_metadata`, `add_note`, `delete_note`, `delete_document`), `app/paperless.py` (`patch_document`, Anlegen und Löschen), `app/repository.py` (`forget_paperless_document`), Routen unter `/paperless/{id}/…` | Bearbeiten von Titel, Datum, Korrespondent, Dokumenttyp, Tags, ASN und Notizen in der Dokumentansicht, Löschen in den Papierkorb |
+| [metadaten-pflege.md](metadaten-pflege.md) | `app/paperless_sync.py` (`save_metadata`, `add_note`, `delete_note`, `delete_document`), `app/paperless.py` (`patch_document`, Anlegen und Löschen), `app/repository.py` (`forget_paperless_document`), Routen unter `/paperless/{id}/…` | Bearbeiten von Titel, Datum, Korrespondent, Dokumenttyp, Tags, ASN und Notizen in der Dokumentansicht, Löschen in den Papierkorb |
 | [stammdaten-zusammenfuehren.md](stammdaten-zusammenfuehren.md) | `app/masterdata_merge.py`, `app/masterdata_candidates.py`, `app/masterdata_llm.py`, `app/masterdata_kinds.py` (Weiterleitungen `app/correspondent_*.py`), `app/paperless.py`, `app/repository.py`, Routen unter `/archiv/stammdaten` | Korrespondenten, Dokumenttypen und Tags in Lector zusammenführen: Kandidaten (Namensvergleich, KI-Bewertung), Rückfrage, Protokoll, Rückgängig, Merkliste „kein Duplikat“, geschützte Einträge und Tag-Regeln |
 | [scan-verknuepfung.md](scan-verknuepfung.md) | `app/paperless_link.py` (Job), `app/paperless.py` (`find_documents`), `app/pipeline.py` (`mark_consumed`), `app/main.py` (`/documents/{id}/original`, `_document_context`), `app/worker.py` (Task `paperless-link`) | Verknüpfung Lector-Vorgang ↔ Paperless-Dokument über die SHA-256-Prüfsumme, Altbestand über Dateinamen, Original-Vorschau, Vorgangsleiste, Filter „Nicht in Paperless“ |
 

@@ -3,7 +3,7 @@
 > Fortlaufend gepflegter Stand der MVP-Umsetzung (siehe `PRD_Lector.md`).
 > Legende: ✅ umgesetzt · 🚧 in Arbeit · ⬜ offen
 
-**Stand:** 2026-12-21
+**Stand:** 2026-12-23
 
 ## Getroffene Entscheidungen (vormals offene Fragen)
 
@@ -1327,3 +1327,21 @@ Hinweise:
 - Erster Anwendungsfall war die Bereinigung der Tags mit Begründungstext im Namen (Aufgabe 5.2, erledigt).
 - Der Schalter `FEATURE_CORRESPONDENT_LLM` gilt jetzt für alle drei Arten. Es gibt keine neue Variable.
 - Die alte Adresse `/archiv/korrespondenten` leitet auf den Bereich Korrespondenten weiter (im Einsatz geprüft).
+
+## Zusatz-Feature: Zahlart erkennen (zahlart-erkennen) — umgesetzt, Rollout ausstehend
+
+Lector erkennt je Rechnung die Zahlart (Überweisung, Lastschrift, Karte/PayPal, bereits bezahlt oder unbekannt) und das Fälligkeitsdatum. Beides steht als Felder „Zahlart“ und „Fällig am“ in Paperless, damit der Finanz-Agent sieht, welche Rechnungen noch zu überweisen sind. Die Erkennung ist regelbasiert und ohne KI. Change: `openspec/changes/zahlart-erkennen/`. Doku: `feature-documentation/paperless-integration/zahlart.md`.
+
+| Gruppe | Inhalt | Status |
+|---|---|---|
+| 1 | Erkennung in `app/zahlart.py` (E-Rechnung, Textregeln, Fälligkeit), Tests | ✅ |
+| 2 | Daten und Paperless: Spalten per Migration, Einstellungen `CF_PAYMENT_METHOD`, `CF_DUE_DATE`, `PAYMENT_BACKFILL_BATCH`, Auflösen und Anlegen der Felder | ✅ |
+| 3 | Sync: Erkennung bei neuen Rechnungen, Vorrang für Paperless, Änderungserkennung, Nachlauf in Portionen | ✅ |
+| 4 | Oberfläche und Schnittstelle: Spalten, Filter „Zu überweisen“, Korrektur in der Dokumentansicht und per API, API-Felder und Filter | ✅ (Sichtprüfung bei 1440 und 390 px, hell und dunkel; ein Befund behoben: Auswahlfeld der Korrektur ohne Stil) |
+| 5 | Doku und Abschluss: Feature-Doku und Querverweise (5.1) | ✅ Doku; Rollout und Abnahme (5.3) offen |
+
+Hinweise:
+
+- Erkennung, Vorrang, Nachlauf und bekannte Grenzen (kleine Stichprobe, OVH, Stripe) stehen in `feature-documentation/paperless-integration/zahlart.md`.
+- Frieda liest die Felder über den bestehenden Agenten-Zugang zu Paperless. Ein eigener Lector-Zugang ist nicht Teil dieses Changes.
+- Offen für die Abnahme (Gruppe 5): Stichprobe von 20 Rechnungen, Filter „Zu überweisen“ und Sichtbarkeit der Felder für den Agenten-Benutzer in Paperless. Danach den Change archivieren. Die Gegenprobe mit 25 ungesehenen Bestandsdokumenten ist erledigt (siehe `zahlart.md`).

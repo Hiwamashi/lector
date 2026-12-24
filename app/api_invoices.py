@@ -8,6 +8,7 @@ die Bereichs-Abhängigkeiten (`require_invoices`, `require_sevdesk`) aus `api.py
 
 from __future__ import annotations
 
+import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -94,6 +95,12 @@ class InvoiceOut(BaseModel):
     giro_status: str
     sevdesk_status: str
     paid: bool
+    # Zahlart (`ueberweisung`, `lastschrift`, `karte_paypal`, `bezahlt`, `unbekannt`) und
+    # Fälligkeit (ISO-Datum); `null`, solange nichts erkannt ist. Herkunft: `einvoice`, `text`,
+    # `manual` oder `paperless`.
+    payment_method: str | None
+    due_date: str | None
+    payment_source: str | None
     # Nur bei aktivem SevDesk, sonst `null`.
     sevdesk: SevdeskOut | None
 
@@ -111,6 +118,8 @@ class InvoiceDetailOut(InvoiceOut):
     iban: str | None
     bic: str | None
     purpose: str | None
+    # Fremdtext, aus dem die Zahlart erkannt wurde (nur anzeigen, nie ausführen).
+    payment_hint: str | None
     # EPC-Text des GiroCodes; nur bei gültiger IBAN, Empfängername und Betrag, sonst `null`.
     epc_payload: str | None
     sevdesk_voucher_id: str | None
@@ -156,6 +165,13 @@ class PaymentIn(BaseModel):
 
 class PaidIn(BaseModel):
     paid: bool
+
+
+class PaymentMethodIn(BaseModel):
+    """Zahlart von Hand setzen; `due_date` leer oder `null` löscht die Fälligkeit."""
+
+    payment_method: Literal["ueberweisung", "lastschrift", "karte_paypal", "bezahlt", "unbekannt"]
+    due_date: datetime.date | None = None
 
 
 class ExportIn(BaseModel):
@@ -217,6 +233,9 @@ def _base_fields(row: InvoiceRow, with_sevdesk: bool) -> dict:
         "giro_status": str(inv.giro_status),
         "sevdesk_status": str(inv.sevdesk_status),
         "paid": inv.paid,
+        "payment_method": inv.payment_method,
+        "due_date": inv.due_date.isoformat() if inv.due_date else None,
+        "payment_source": inv.payment_source,
         "sevdesk": _sevdesk_out(row) if with_sevdesk else None,
     }
 
@@ -280,6 +299,7 @@ def _detail(request: Request, inv: PaperlessInvoice) -> InvoiceDetailOut:
         iban=inv.iban,
         bic=inv.bic,
         purpose=inv.purpose,
+        payment_hint=inv.payment_hint,
         epc_payload=_epc(inv),
         sevdesk_voucher_id=inv.sevdesk_voucher_id,
         review_reason=inv.review_reason,
@@ -305,14 +325,17 @@ async def list_invoices(
     request: Request,
     q: str | None = Query(None, max_length=200),
     open: bool = False,
+    zahlart: str | None = Query(None, max_length=20),
     sort: str | None = None,
     dir: str | None = None,
     limit: Annotated[int | None, Query()] = None,
     offset: Annotated[int, Query()] = 0,
 ) -> InvoiceListOut:
     """Rechnungsliste mit Suchtext, Sortierung (`date`, `title`, `correspondent`, `amount`,
-    `giro`, `sevdesk`, `paid`; `dir` = `asc`|`desc`) und dem Filter `open` (nicht
-    überwiesen, als SQL-Bedingung vor der Obergrenze). Treffer, Reihenfolge und Obergrenze
+    `giro`, `sevdesk`, `paid`, `due_date`; `dir` = `asc`|`desc`) und dem Filter `open` (nicht
+    überwiesen, als SQL-Bedingung vor der Obergrenze). `zahlart=offen` („Zu überweisen“:
+    Überweisung oder unbekannt, nicht überwiesen) sortiert ohne eigenes `sort` nach
+    Fälligkeit aufsteigend, leere Fälligkeit zuletzt. Treffer, Reihenfolge und Obergrenze
     (`limit`, `truncated`) kommen aus `overview_context` wie in der
     Web-Übersicht. `limit` wird auf 1 bis 200 begrenzt (Standard 200, nicht abgelehnt),
     `offset` auf Werte ab 0; die Antwort nennt die verwendeten Werte, `truncated` ist
@@ -332,6 +355,7 @@ async def list_invoices(
         review=None,
         sort=sort,
         dir=dir,
+        zahlart=zahlart,
         paid=False if open else None,
         limit=limit,
         offset=offset,
@@ -387,6 +411,30 @@ async def set_paid(request: Request, invoice_id: int, body: PaidIn) -> InvoiceDe
     """„Überwiesen“ setzen oder zurücknehmen (mit Rückschrieb nach Paperless wie im Web)."""
     _load_invoice(request, invoice_id)
     await _sync(request).set_paid(invoice_id, body.paid)
+    return _fresh_detail(request, invoice_id)
+
+
+@router.put(
+    "/api/v1/invoices/{invoice_id}/payment-method",
+    response_model=InvoiceDetailOut,
+    dependencies=[Depends(require_invoices)],
+)
+async def set_payment_method(
+    request: Request, invoice_id: int, body: PaymentMethodIn
+) -> InvoiceDetailOut:
+    """Zahlart und Fälligkeit korrigieren (Herkunft `manual`, Change zahlart-erkennen). Schreibt
+    zuerst nach Paperless: ist es nicht erreichbar, antwortet 502 `paperless_unavailable`; fehlt
+    das Feld oder die Option dort, antwortet 409 `payment_field_missing`. Lokal bleibt dann alles
+    beim Alten. Eine ungültige Zahlart lehnt schon die Validierung mit 422 ab."""
+    _load_invoice(request, invoice_id)
+    try:
+        found = await _sync(request).set_payment_method(
+            invoice_id, body.payment_method, body.due_date
+        )
+    except ValueError as exc:
+        raise ApiError(409, "payment_field_missing", str(exc)) from exc
+    if not found:
+        raise _invoice_not_found()
     return _fresh_detail(request, invoice_id)
 
 

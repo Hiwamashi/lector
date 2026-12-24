@@ -48,6 +48,7 @@ class OverviewFilters:
     open_only: bool = False  # nicht exportiert und kein Treffer in SevDesk
     duplicate: bool = False  # mögliche Dublette
     review: bool = False  # Status „zu prüfen“
+    payment_open: bool = False  # „Zu überweisen“ (SQL-Bedingung, Change zahlart-erkennen)
 
     @property
     def needs_python(self) -> bool:
@@ -56,7 +57,9 @@ class OverviewFilters:
 
     @property
     def active(self) -> bool:
-        return self.ctx_it or self.open_only or self.duplicate or self.review
+        return (
+            self.ctx_it or self.open_only or self.duplicate or self.review or self.payment_open
+        )
 
 
 @dataclass
@@ -210,6 +213,7 @@ def overview_context(
     paid: bool | None = None,
     limit: int | None = None,
     offset: int = 0,
+    zahlart: str | None = None,
 ) -> dict:
     """Gemeinsamer Kontext von Seite und Fragment der Export-Übersicht.
 
@@ -226,14 +230,23 @@ def overview_context(
     `limit` lädt die Funktion `limit + 1` Zeilen ab `offset` und schneidet die letzte ab,
     `truncated` ist dann genau wahr, wenn weitere folgen. Ohne `limit` bleibt es bei der
     festen Obergrenze des Webs.
+
+    `zahlart=offen` („Zu überweisen“, Change zahlart-erkennen D9) filtert als SQL-Bedingung
+    auf Überweisung und unbekannt, nicht überwiesen. Ohne eigene Sortierung gilt dann die
+    Fälligkeit aufsteigend, leere Fälligkeit zuletzt.
     """
     status_enum, search = invoice_filters(sevdesk, q)
     sort_key, descending = invoice_sort(sort, dir)
+    sort_explicit = sort in Repository.INVOICE_SORT_COLUMNS
+    payment_open = (zahlart or "").strip().lower() == "offen"
+    if payment_open and not sort_explicit:
+        sort_key, descending = "due_date", False
     filters = OverviewFilters(
         ctx_it=(ctx or "").lower() == "it",
         open_only=truthy(open_),
         duplicate=truthy(dup),
         review=truthy(review),
+        payment_open=payment_open,
     )
     filtered = bool(status_enum or search or filters.active)
 
@@ -259,6 +272,7 @@ def overview_context(
             limit=limit + 1 if paged else limit,
             offset=offset,
             paid=paid,
+            payment_open=payment_open,
         )
     # Mit Blättern ist `truncated` exakt (eine Zeile mehr geladen); sonst gilt die Obergrenze.
     truncated = len(items) > limit if paged else len(items) >= limit
@@ -281,6 +295,8 @@ def overview_context(
         "dup": "1" if filters.duplicate else "",
         "review": "1" if filters.review else "",
     }
+    if payment_open:
+        params["zahlart"] = "offen"
     filter_query = urlencode({k: v for k, v in params.items() if v})
     page_query = urlencode(
         {
@@ -300,6 +316,8 @@ def overview_context(
         "page_query": page_query,
         "filtered": filtered,
         "sort": {"key": sort_key, "dir": "desc" if descending else "asc"},
+        # Nur eine vom Nutzer gewählte Sortierung wandert in die Formulare (sonst der Standard).
+        "sort_explicit": sort_explicit,
         "feature_sync": settings.feature_paperless_sync,
         "feature_sevdesk": settings.feature_sevdesk_export,
         "sevdesk_enabled": sync.sevdesk_enabled,

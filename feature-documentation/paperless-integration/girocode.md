@@ -36,3 +36,7 @@ man mit der Banking-App scannt, um eine Überweisung vorauszufüllen.
   Endfelder werden weggelassen.
 - `qr_svg(data)` rendert über `segno` ein eigenständiges **SVG** (Inline-Einbettung im HTML).
   Wichtig: `segno` schreibt SVG als Bytes → über `io.BytesIO` rendern und dekodieren.
+
+## Zahlart und Fälligkeit
+
+Die Zahlart ist kein Feld von `PaymentData`. Lector erkennt sie separat in `app/zahlart.py` und speichert sie in eigenen Spalten. Beschreibung, Vorrang gegenüber Paperless und Grenzen stehen in [zahlart.md](zahlart.md).

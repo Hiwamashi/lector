@@ -39,7 +39,7 @@ wechseln muss. Die Grenze:
 
 - **Lesend:** Vorschau, Custom Fields außer Lectors eigenen, Archivdaten und Notizen (Notizen lassen sich ebenfalls hinzufügen und löschen).
 - **Bearbeitbar, nur soweit es zu Lector-Abläufen gehört:** Empfänger, Rechnungsdaten (Betrag,
-  IBAN, Verwendungszweck, „überwiesen“) und der SevDesk-Export.
+  IBAN, Verwendungszweck, Zahlart, Fälligkeit, „überwiesen“) und der SevDesk-Export.
 - **Bearbeitbar seit `metadaten-pflege`:** Titel, Datum, Korrespondent, Dokumenttyp, Tags, Archivnummer
   und Notizen. Neue Stammdaten entstehen beim Bearbeiten, ohne automatische Zuordnung. Dokumente wandern
   in den Papierkorb von Paperless.
@@ -94,7 +94,7 @@ nicht nur die von Lector verarbeiteten. Eine Freigabe pro Dokument gibt es nicht
   eigenes Scannen.
 - Inhaltliche Auswertung nur für Lector-eigene Abläufe: Zahldaten für den GiroCode
   (deterministisch aus E-Rechnungen, heuristisch aus dem OCR-Text, vom Nutzer korrigierbar),
-  Empfänger-Vorschlag und Kontext-Einstufung „IT-Consulting“ für den SevDesk-Export sowie der
+  Zahlart und Fälligkeit (deterministisch, aus E-Rechnung oder Text), Empfänger-Vorschlag und Kontext-Einstufung „IT-Consulting“ für den SevDesk-Export sowie der
   Abgleich mit SevDesk-Belegen.
 - Externe Dienste: Google Document AI für die OCR (Kern). Nur wenn konfiguriert und
   eingeschaltet zusätzlich die SevDesk-API (Belegexport und -abgleich) und die Anthropic-API

@@ -398,7 +398,7 @@ h2 { font-size: 1rem; line-height: 1.4; margin: 1.5rem 0 0.6rem; }
 .giro-qr svg { width: 100%; height: auto; }
 .giro-hint { color: var(--ink-soft); font-size: 0.8rem; margin: 0.6rem 0 0; }
 .giro-form label { display: block; font-size: 0.85rem; color: var(--ink-soft); margin-bottom: 0.6rem; }
-.giro-form input { display: block; width: 100%; margin-top: 0.2rem; padding: 0.45rem 0.6rem;
+.giro-form input, .giro-form select { display: block; width: 100%; margin-top: 0.2rem; padding: 0.45rem 0.6rem;
   border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; color: var(--ink); }
 .giro-form button, .invoice-actions button {
   padding: 0.5rem 0.9rem; border: 1px solid var(--accent); border-radius: 8px;
@@ -415,6 +415,8 @@ h2 { font-size: 1rem; line-height: 1.4; margin: 1.5rem 0 0.6rem; }
 .session-box button:hover { border-color: var(--ink-soft); }
 
 .muted { color: var(--ink-soft); font-size: 0.85rem; }
+/* Überfällige, noch nicht überwiesene Fälligkeit: dezent im Rot-Ton der Fehler-Badges. */
+.due-overdue { color: var(--red); font-weight: 600; }
 @media (max-width: 720px) { .invoice-grid { grid-template-columns: 1fr; } }
 
 /* Detailansicht */

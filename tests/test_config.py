@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 
 from app import config
 from app.config import ConfigurationRejectedError, Settings, validate_settings
@@ -20,6 +21,31 @@ def _vollstaendige_documentai_settings(tmp_path, **overrides):
     )
     kwargs.update(overrides)
     return Settings(**kwargs)
+
+
+def test_zahlart_felder_und_nachlauf_standardwerte():
+    s = Settings(_env_file=None)
+    assert s.cf_payment_method == "Zahlart"
+    assert s.cf_due_date == "Fällig am"
+    assert s.payment_backfill_batch == 50
+
+
+def test_zahlart_felder_und_nachlauf_aus_env():
+    s = Settings(
+        _env_file=None,
+        CF_PAYMENT_METHOD="Zahlungsart",
+        CF_DUE_DATE="Fällig",
+        PAYMENT_BACKFILL_BATCH="5",
+    )
+    assert (s.cf_payment_method, s.cf_due_date, s.payment_backfill_batch) == (
+        "Zahlungsart", "Fällig", 5,
+    )
+
+
+@pytest.mark.parametrize("wert", ["0", "-3"])
+def test_payment_backfill_batch_muss_mindestens_1_sein(wert):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, PAYMENT_BACKFILL_BATCH=wert)
 
 
 def test_max_pages_per_document_defaults_to_100():

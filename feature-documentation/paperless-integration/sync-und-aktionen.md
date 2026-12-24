@@ -31,10 +31,11 @@ URL + Token). Per `asyncio.Lock` gegen Überlappung gesichert.
    Zusätzlich werden das Empfänger-Feld (`recipient_label`) und das Feld „SevDesk-Beleg“
    (`paperless_voucher_ref`) gespiegelt (`_mirrored_fields`). Fehlt ein Feld in Paperless,
    bleibt die lokale Spalte unverändert.
-2. `_sync_sevdesk_tag` — Dokumente mit `SEVDESK_TAG` listen und über den Tag-Weg prüfen
+2. `_backfill_payment_methods` — Zahlart und Fälligkeit für bis zu `PAYMENT_BACKFILL_BATCH` Rechnungen ohne Zahlart erkennen (siehe [zahlart.md](zahlart.md#nachlauf-d8)).
+3. `_sync_sevdesk_tag` — Dokumente mit `SEVDESK_TAG` listen und über den Tag-Weg prüfen
    (siehe unten).
-3. `_retry_write_backs` — fehlende Rückschreibe nach Exporten nachholen (siehe unten).
-4. `recompute_matches()` — Treffer ohne SevDesk-Aufruf auf Basis des lokalen Abzugs neu
+4. `_retry_write_backs` — fehlende Rückschreibe nach Exporten nachholen (siehe unten).
+5. `recompute_matches()` — Treffer ohne SevDesk-Aufruf auf Basis des lokalen Abzugs neu
    berechnen ([sevdesk-abgleich.md](sevdesk-abgleich.md)).
 
 Nach diesen Schritten schreibt der Lauf eine INFO-Zeile mit Zählern und Dauern (siehe
@@ -129,7 +130,7 @@ Prüfungen wie ein Export aus der Übersicht. Für jedes getaggte Dokument gilt:
 
 ### `_sync_invoices` — Rechnungen (Dokumentenliste)
 
-Der Ablauf entspricht der Beschreibung unter `sync_once()`. Die Korrespondentenkarte und die
+Der Ablauf entspricht der Beschreibung unter `sync_once()`. Neue Rechnungen ohne Zahlart in Paperless erhalten sofort eine Erkennung mit Rückschrieb (`_detect_and_store_payment`, siehe [zahlart.md](zahlart.md)). Die Korrespondentenkarte und die
 Feldauflösung kommen aus dem Lauf. Der Schreibteil ist zweiphasig (Abschnitt unten).
 
 ### Änderungserkennung und gesammeltes Schreiben
@@ -144,9 +145,9 @@ Thread ist nicht Teil des Changes.
 
 **Vergleich vor dem Schreiben** (`Repository._upsert_invoice_locked` in `app/repository.py`):
 
-- Verglichen werden die fünf gespiegelten Angaben: `title` (Titel), `correspondent` (Korrespondent),
+- Verglichen werden die sieben gespiegelten Angaben: `title` (Titel), `correspondent` (Korrespondent),
   `document_date` (Rechnungsdatum), `recipient_label` (Empfänger) und `paperless_voucher_ref`
-  (Beleg-Vermerk aus dem Feld „SevDesk-Beleg“).
+  (Beleg-Vermerk aus dem Feld „SevDesk-Beleg“), `payment_method` (Zahlart) und `due_date` (Fälligkeit).
 - Verglichen wird in der gespeicherten Form. Das Datum läuft durch `_normalize_doc_date` (Zeitzonen-
   Offset entfernt, wie beim Schreiben). Bei `recipient_label` und `paperless_voucher_ref` sind leerer
   Text und `None` dasselbe; gespeichert wird `None`. Titel und Korrespondent werden ohne diese
@@ -195,6 +196,10 @@ Vergleichslogik und committet nur bei Änderung.
      Changes.
    - Im Tag-Weg zusätzlich Vormerken bzw. Export wie unter „Tag-Weg“ beschrieben. Die Lesezugriffe je
      Rechnung dort (`get_invoice`, `_blockers_for`) bleiben bestehen.
+
+### Zahlart-Nachlauf (`_backfill_payment_methods`)
+
+Läuft nach `_sync_invoices` in `sync_once()`. Er erkennt Zahlart und Fälligkeit für bis zu `PAYMENT_BACKFILL_BATCH` Rechnungen ohne lokale Zahlart, älteste zuerst. Der Text kommt aus der Dokumentenliste des Laufs. Regeln und Grenzen: [zahlart.md](zahlart.md#nachlauf-d8).
 
 ### Laufzeit-Logzeile (`_log_run`)
 

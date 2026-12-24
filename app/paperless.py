@@ -679,19 +679,71 @@ class PaperlessClient:
                     "Custom Field '%s' ist kein select-Feld (Typ %s)", name, fld.get("data_type")
                 )
                 return None
-            options = (fld.get("extra_data") or {}).get("select_options") or []
-            label_to_id: dict[str, str] = {}
-            id_to_label: dict[str, str] = {}
-            for opt in options:
-                opt_id, label = opt.get("id"), opt.get("label")
-                if opt_id and label:
-                    label_to_id[label] = opt_id
-                    id_to_label[opt_id] = label
-            return SelectField(
-                field_id=int(fld["id"]), label_to_id=label_to_id, id_to_label=id_to_label
-            )
+            return self._select_field_of(fld)
         log.warning("Select-Custom-Field '%s' in Paperless nicht gefunden", name)
         return None
+
+    @staticmethod
+    def _select_field_of(fld: dict) -> SelectField:
+        options = (fld.get("extra_data") or {}).get("select_options") or []
+        label_to_id: dict[str, str] = {}
+        id_to_label: dict[str, str] = {}
+        for opt in options:
+            opt_id, label = opt.get("id"), opt.get("label")
+            if opt_id and label:
+                label_to_id[label] = opt_id
+                id_to_label[opt_id] = label
+        return SelectField(
+            field_id=int(fld["id"]), label_to_id=label_to_id, id_to_label=id_to_label
+        )
+
+    async def ensure_select_field(
+        self, name: str, labels: list[str], *, create: bool
+    ) -> SelectField | None:
+        """Löst ein select-Feld auf; mit create legt es Feld und fehlende Optionen an.
+
+        Optionen werden ohne Groß-/Kleinschreibung verglichen. Bestehende Optionen bleiben mit
+        ihrer ID erhalten, neue hängen ohne ID an (Paperless vergibt sie). Ohne create
+        bleibt Paperless unverändert; fehlt das Feld, ist das Ergebnis None.
+        """
+        fld = next(
+            (f for f in await self.list_custom_fields()
+             if f.get("name", "").lower() == name.lower()),
+            None,
+        )
+        if fld is None:
+            if not create:
+                log.warning("Select-Custom-Field '%s' in Paperless nicht gefunden", name)
+                return None
+            resp = await self._client.post(
+                "/api/custom_fields/",
+                json={
+                    "name": name,
+                    "data_type": CF_TYPE_SELECT,
+                    "extra_data": {"select_options": [{"label": label} for label in labels]},
+                },
+            )
+            resp.raise_for_status()
+            log.info("Custom Field '%s' (select) in Paperless angelegt", name)
+            return self._select_field_of(resp.json())
+        if fld.get("data_type") != CF_TYPE_SELECT:
+            log.warning(
+                "Custom Field '%s' ist kein select-Feld (Typ %s)", name, fld.get("data_type")
+            )
+            return None
+        existing = list((fld.get("extra_data") or {}).get("select_options") or [])
+        have = {str(o.get("label", "")).casefold() for o in existing}
+        missing = [label for label in labels if label.casefold() not in have]
+        if missing and create:
+            options = [*existing, *({"label": label} for label in missing)]
+            resp = await self._client.patch(
+                f"/api/custom_fields/{fld['id']}/",
+                json={"extra_data": {"select_options": options}},
+            )
+            resp.raise_for_status()
+            log.info("Custom Field '%s': Optionen %s ergänzt", name, ", ".join(missing))
+            fld = resp.json()
+        return self._select_field_of(fld)
 
     @staticmethod
     def select_value(doc: PaperlessDocument, field_id: int) -> str | None:

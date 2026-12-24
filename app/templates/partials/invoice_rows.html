@@ -1,4 +1,4 @@
-{% set cols = 10 if sevdesk_enabled else 9 %}
+{% set cols = 12 if sevdesk_enabled else 11 %}
 {% if not rows %}
 <tr class="empty"><td colspan="{{ cols }}">
   {% if filtered %}
@@ -18,7 +18,7 @@
 {% set m = row.match %}
 <tr data-row-id="{{ inv.id }}"
     {%- if panel_enabled %} data-panel-url="/fragment/paperless/{{ inv.paperless_id }}" data-page-url="/paperless/{{ inv.paperless_id }}" data-paperless-id="{{ inv.paperless_id }}"{% if current_doc == inv.paperless_id %} aria-current="true"{% endif %}{% endif %}
-    data-rev="{{ inv.giro_status }}:{{ inv.sevdesk_status }}:{{ '1' if inv.paid else '0' }}:{{ row.bucket }}:{{ m.state }}:{{ m.voucher_id or '' }}:{{ '1' if inv.written_back_at else '0' }}">
+    data-rev="{{ inv.giro_status }}:{{ inv.sevdesk_status }}:{{ '1' if inv.paid else '0' }}:{{ row.bucket }}:{{ m.state }}:{{ m.voucher_id or '' }}:{{ '1' if inv.written_back_at else '0' }}:{{ inv.payment_method or '' }}:{{ inv.due_date or '' }}">
   {% if sevdesk_enabled %}
   <td class="select-col">
     {% if row.exportable %}
@@ -31,6 +31,8 @@
   <td class="filename"><a href="{{ '/paperless/' ~ inv.paperless_id if panel_enabled else '/invoices/' ~ inv.id }}">{{ inv.title or ("#" ~ inv.paperless_id) }}</a></td>
   <td class="col-secondary">{{ inv.correspondent or "—" }}</td>
   <td class="amount">{{ inv.amount | fmt_amount(inv.currency) }}</td>
+  <td class="col-secondary{% if not inv.payment_method or inv.payment_method == 'unbekannt' %} muted{% endif %}">{{ inv.payment_method | payment_label if inv.payment_method else "—" }}</td>
+  <td class="invoice-due{% if inv | is_overdue %} due-overdue{% endif %}"{% if inv | is_overdue %} title="Überfällig"{% endif %}>{{ inv.due_date | fmt_date }}</td>
   <td class="col-secondary">
     <span class="badge badge--ctx-{{ row.bucket }}">{{ row | ctx_label(context_label) }}</span>
     {% set source = row.assessment | ctx_source_label %}
