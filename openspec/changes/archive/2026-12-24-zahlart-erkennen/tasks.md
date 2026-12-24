@@ -29,7 +29,7 @@
 
 - [x] 5.1 `feature-documentation/paperless-integration/zahlart.md` neu; `girocode.md`, `rechnungs-ui.md`, `sync-und-aktionen.md`, `konfiguration.md`, `PRODUCT.md`, `CLAUDE.md`, `prd/PROGRESS.md` nachziehen; Prüfung: Querverweise stimmen
 - [x] 5.2 Ganze Testsuite und ruff; Prüfung: alles grün
-- [ ] 5.3 Rollout (PR, Image, Komodo) und Abnahme mit dem Nutzer: Stichprobe von 20 Rechnungen, Filter „Zu überweisen“, Feld in Paperless für den Agenten-Benutzer sichtbar; Prüfung: Abnahme in `PROGRESS.md` vermerkt
+- [x] 5.3 Rollout (PR, Image, Komodo) und Abnahme mit dem Nutzer: Stichprobe von 20 Rechnungen, Filter „Zu überweisen“, Feld in Paperless für den Agenten-Benutzer sichtbar; Prüfung: Abnahme in `PROGRESS.md` vermerkt
 
 ## 6. Nachbesserung nach der Abnahme
 
@@ -40,4 +40,4 @@
 ## Workflow follow-up
 
 - Nach der Abnahme archivieren (`openspec archive zahlart-erkennen -y`) und den Purpose der neuen Spec prüfen.
-- Dem Plattform-Agenten melden, dass Frieda die Felder „Zahlart“ und „Fällig am“ lesen kann.
+- Meldung an den Plattform-Agenten: entfällt (Entscheidung des Nutzers am 2026-12-24).
