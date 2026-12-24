@@ -31,7 +31,7 @@ URL + Token). Per `asyncio.Lock` gegen Überlappung gesichert.
    Zusätzlich werden das Empfänger-Feld (`recipient_label`) und das Feld „SevDesk-Beleg“
    (`paperless_voucher_ref`) gespiegelt (`_mirrored_fields`). Fehlt ein Feld in Paperless,
    bleibt die lokale Spalte unverändert.
-2. `_backfill_payment_methods` — Zahlart und Fälligkeit für bis zu `PAYMENT_BACKFILL_BATCH` Rechnungen ohne Zahlart erkennen (siehe [zahlart.md](zahlart.md#nachlauf-d8)).
+2. `_backfill_payment_methods` — Zahlart und Fälligkeit für bis zu `PAYMENT_BACKFILL_BATCH` Rechnungen ohne Zahlart erkennen (siehe [zahlart.md](zahlart.md#nachlauf-d8)). Danach bewertet er Rechnungen mit älterem Regelstand neu (siehe [zahlart.md](zahlart.md#regelstand-und-neubewertung)).
 3. `_sync_sevdesk_tag` — Dokumente mit `SEVDESK_TAG` listen und über den Tag-Weg prüfen
    (siehe unten).
 4. `_retry_write_backs` — fehlende Rückschreibe nach Exporten nachholen (siehe unten).
@@ -200,6 +200,8 @@ Vergleichslogik und committet nur bei Änderung.
 ### Zahlart-Nachlauf (`_backfill_payment_methods`)
 
 Läuft nach `_sync_invoices` in `sync_once()`. Er erkennt Zahlart und Fälligkeit für bis zu `PAYMENT_BACKFILL_BATCH` Rechnungen ohne lokale Zahlart, älteste zuerst. Der Text kommt aus der Dokumentenliste des Laufs. Regeln und Grenzen: [zahlart.md](zahlart.md#nachlauf-d8).
+
+Im selben Aufruf läuft danach `_redetect_payments`. Er bewertet Rechnungen neu, deren Zahlart aus einer älteren Erkennung stammt (Regelstand kleiner als `DETECTOR_VERSION`). Er hat eine eigene Auswahl mit derselben Obergrenze. Ein abweichendes Ergebnis schreibt er nur nach Paperless, wenn dort noch der lokal geschriebene Wert steht. Regeln: [zahlart.md](zahlart.md#regelstand-und-neubewertung).
 
 ### Laufzeit-Logzeile (`_log_run`)
 

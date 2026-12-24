@@ -44,7 +44,7 @@ Lector MUSS ein Fälligkeitsdatum bestimmen, wenn die Rechnung eines nennt: aus 
 
 ### Requirement: Zahlart und Fälligkeit stehen in Paperless
 
-Lector MUSS Zahlart und Fälligkeitsdatum in die Paperless-Felder „Zahlart“ (Auswahl) und „Fällig am“ (Datum) schreiben; die Feldnamen MÜSSEN einstellbar sein. Fehlt ein Feld und ist das automatische Anlegen aus, MUSS Lector die Erkennung lokal speichern, nichts schreiben und eine Warnung protokollieren. Ein in Paperless bereits gesetzter Wert MUSS Vorrang vor der Erkennung haben und DARF von ihr NICHT überschrieben werden.
+Lector MUSS Zahlart und Fälligkeitsdatum in die Paperless-Felder „Zahlart“ (Auswahl) und „Fällig am“ (Datum) schreiben; die Feldnamen MÜSSEN einstellbar sein. Fehlt ein Feld und ist das automatische Anlegen aus, MUSS Lector die Erkennung lokal speichern, nichts schreiben und eine Warnung protokollieren. Ein in Paperless bereits gesetzter Wert MUSS Vorrang vor der Erkennung haben und DARF von ihr NICHT überschrieben werden. Ausgenommen ist nur ein Wert, den Lectors eigene Erkennung geschrieben hat und der seitdem unverändert ist (Anforderung „Neubewertung nach geänderten Regeln“).
 
 #### Scenario: Neue Rechnung
 
@@ -64,6 +64,20 @@ Für Rechnungen ohne Zahlart MUSS Lector die Erkennung in den regelmäßigen Syn
 
 - **WHEN** 800 Rechnungen noch keine Zahlart haben
 - **THEN** haben sie nach einigen Sync-Läufen alle eine Zahlart, und Lector bleibt währenddessen bedienbar
+
+### Requirement: Neubewertung nach geänderten Regeln
+
+Ändern sich die Erkennungsregeln (Regelstand erhöht), MUSS Lector Rechnungen, deren Zahlart aus seiner eigenen Erkennung stammt, in den Sync-Läufen einmal neu bewerten, in derselben Portion wie der Nachlauf. Weicht das neue Ergebnis ab, MUSS Lector Zahlart und Fälligkeit in Paperless und lokal ersetzen, aber nur, wenn der Wert in Paperless noch dem von Lector geschriebenen entspricht. Werte von Hand oder aus Paperless DARF die Neubewertung NICHT anfassen. Jede Rechnung MUSS je Regelstand höchstens einmal neu bewertet werden.
+
+#### Scenario: Verbesserte Regel
+
+- **WHEN** eine Rechnung mit „Ihr Konto wird automatisch belastet“ unter dem alten Regelstand als „Unbekannt“ erkannt wurde und die Regeln diesen Satz jetzt als Karte werten
+- **THEN** steht nach einem der nächsten Sync-Läufe in Paperless und in Lector „Karte/PayPal“, und die Rechnung erscheint nicht mehr unter „Zu überweisen“
+
+#### Scenario: Inzwischen von Hand geändert
+
+- **WHEN** jemand den von Lector geschriebenen Wert in Paperless auf „Lastschrift“ geändert hat
+- **THEN** bleibt „Lastschrift“ stehen, und die Neubewertung versucht es bei dieser Rechnung nicht erneut
 
 ### Requirement: Zahlart in der Oberfläche, korrigierbar von Hand
 

@@ -283,6 +283,10 @@ _MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("paperless_invoices", "payment_source", "TEXT"),
     ("paperless_invoices", "payment_hint", "TEXT"),
     ("paperless_invoices", "due_date", "TEXT"),
+    # Regelstand, mit dem Lector Zahlart und Fälligkeit selbst erkannt hat (DETECTOR_VERSION in
+    # app/zahlart.py). NULL = vor Einführung der Spalte erkannt oder nicht von Lector erkannt
+    # (manuell, aus Paperless); steuert die einmalige Neubewertung nach einem Regel-Update.
+    ("paperless_invoices", "payment_detector_version", "INTEGER"),
 )
 
 

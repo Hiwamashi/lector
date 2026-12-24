@@ -35,6 +35,8 @@ Der Rechnungs-Sync (`app/paperless_sync.py`) liest Rechnungen aus Paperless und 
 
 **D9 – Filter „Zu überweisen“.** `payment_method IN ('ueberweisung','unbekannt') AND paid = 0`, Sortierung `due_date` aufsteigend, leere Fälligkeit zuletzt. Unbekannt gehört dazu, damit nichts durchrutscht. Gleicher Parameter `zahlart=offen` in Web und `/api/v1/invoices`.
 
+**D10 – Neubewertung eigener Werte (Nachtrag nach der Abnahme).** Die Stichprobe am Bestand zeigte Lücken (automatische Abbuchung bei SaaS, „Onlinezahlung“, IBAN mit Leerzeichen nach dem Ländercode, weitere Datumsformate). Nach D7 bliebe ein einmal geschriebenes „Unbekannt“ für immer stehen. Darum: `DETECTOR_VERSION` in `app/zahlart.py` benennt den Regelstand; die Erkennung speichert ihn in `payment_detector_version`. Rechnungen mit Herkunft `text`/`einvoice` und älterem oder leerem Regelstand werden im Nachlauf (gleiche Portion) neu erkannt. Gleiches Ergebnis: nur der Regelstand steigt. Anderes Ergebnis: Schreiben nach Paperless, aber nur, wenn dort noch der lokale Wert steht (frisch gelesen); sonst gilt der Paperless-Wert, und der Regelstand steigt trotzdem, damit es keine Endlosschleife gibt. `manual` und `paperless` sind ausgenommen. Verworfen: alle Werte ohne Herkunftsprüfung neu schreiben (überschriebe Korrekturen von Agenten).
+
 ## Risks / Trade-offs
 
 - [Falsche Erkennung bei Rechnungen mit Fuß-IBAN und Lastschrift] → Rangfolge D2, Hinweis sichtbar, Korrektur von Hand, Tests mit echten Beispieltexten aus dem Bestand.

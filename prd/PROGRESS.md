@@ -1345,3 +1345,5 @@ Hinweise:
 - Erkennung, Vorrang, Nachlauf und bekannte Grenzen (kleine Stichprobe, OVH, Stripe) stehen in `feature-documentation/paperless-integration/zahlart.md`.
 - Frieda liest die Felder über den bestehenden Agenten-Zugang zu Paperless. Ein eigener Lector-Zugang ist nicht Teil dieses Changes.
 - Offen für die Abnahme (Gruppe 5): Stichprobe von 20 Rechnungen, Filter „Zu überweisen“ und Sichtbarkeit der Felder für den Agenten-Benutzer in Paperless. Danach den Change archivieren. Die Gegenprobe mit 25 ungesehenen Bestandsdokumenten ist erledigt (siehe `zahlart.md`).
+- Ausgerollt am 2026-12-24 (PR #58). Die Abnahme-Stichprobe zeigte Lücken: automatische Abbuchung bei SaaS-Rechnungen, „Onlinezahlung“, IBAN mit Leerzeichen nach dem Ländercode und weitere Datumsformate.
+- Nachbesserung umgesetzt: Regelstand 2 (`DETECTOR_VERSION`) und Neubewertung eigener Werte im Sync (`payment_detector_version`, Entscheidung D10 in `openspec/changes/zahlart-erkennen/design.md`). Rollout der Nachbesserung ausstehend.

@@ -71,7 +71,13 @@ from .sevdesk_export_checks import (
     export_blockers,
 )
 from .sevdesk_matching import compute_matches
-from .zahlart import PAYMENT_LABELS, PAYMENT_METHODS, detect
+from .zahlart import (
+    DETECTOR_VERSION,
+    PAYMENT_LABELS,
+    PAYMENT_METHODS,
+    PaymentMethodResult,
+    detect,
+)
 
 log = logging.getLogger("lector.paperless_sync")
 
@@ -832,8 +838,25 @@ class PaperlessSync:
             )
             return False
         if store:
-            self.repo.set_payment_info(inv.id, method, due, source, hint)
+            # Von Lector erkannte Werte tragen den Regelstand, damit sie nach einem Regel-Update
+            # genau einmal neu bewertet werden.
+            version = DETECTOR_VERSION if source in ("text", "einvoice") else None
+            self.repo.set_payment_info(
+                inv.id, method, due, source, hint, detector_version=version
+            )
         return True
+
+    async def _detect_payment(
+        self, client: PaperlessClient, doc: PaperlessDocument, inv: PaperlessInvoice
+    ) -> PaymentMethodResult:
+        """Führt die Erkennung für ein Dokument aus (bei E-Rechnungen mit dem XML)."""
+        xml = await self._einvoice_xml(client, doc, inv)
+        created = _parse_paperless_date(doc.created)
+        return detect(
+            doc.content or "",
+            einvoice_xml=xml,
+            document_date=created.date() if created else None,
+        )
 
     async def _detect_and_store_payment(
         self,
@@ -856,13 +879,7 @@ class PaperlessSync:
         if inv is None or inv.payment_method is not None:
             return False
         try:
-            xml = await self._einvoice_xml(client, doc, inv)
-            created = _parse_paperless_date(doc.created)
-            result = detect(
-                doc.content or "",
-                einvoice_xml=xml,
-                document_date=created.date() if created else None,
-            )
+            result = await self._detect_payment(client, doc, inv)
             ok = await self._push_payment(
                 client, ids, inv, doc, result.method, result.due_date, result.source,
                 result.hint, store=True,
@@ -909,7 +926,134 @@ class PaperlessSync:
             log.info("Zahlart nachgetragen: %s von %s Rechnungen", done, len(todo))
         if self._payment_field is not None:
             await self._push_local_payments(client, ids, docs, eligible, batch)
+        await self._redetect_payments(client, ids, docs, batch)
         return done
+
+    async def _redetect_payments(
+        self,
+        client: PaperlessClient,
+        ids: dict[str, int | None],
+        docs: dict[int, PaperlessDocument],
+        batch: int,
+    ) -> int:
+        """Bewertet von Lector erkannte Zahlarten mit älterem Regelstand einmal neu.
+
+        Gleiche Portion und gleiche Dokumente wie der Nachlauf. Manuelle und aus Paperless
+        übernommene Werte bleiben außen vor. Gescheiterte Rechnungen kommen ans Ende.
+        Rückgabe: Zahl der geänderten Rechnungen.
+        """
+        todo = self.repo.invoices_needing_redetection(
+            batch,
+            paperless_ids=set(docs),
+            prefer_last=self._payment_failed,
+            version=DETECTOR_VERSION,
+        )
+        checked = 0
+        changed = 0
+        for inv in todo:
+            try:
+                outcome = await self._redetect_one(client, ids, docs[inv.paperless_id], inv)
+            except httpx.TransportError:
+                raise
+            except Exception:
+                log.exception(
+                    "Neubewertung der Zahlart für Dokument %s gescheitert", inv.paperless_id
+                )
+                outcome = None
+            if outcome is None:
+                self._payment_failed.add(inv.id)
+                continue
+            self._payment_failed.discard(inv.id)
+            checked += 1
+            if outcome:
+                changed += 1
+        if todo:
+            log.info(
+                "Zahlart neu bewertet: %s von %s Rechnungen, %s geändert",
+                checked,
+                len(todo),
+                changed,
+            )
+        return changed
+
+    async def _redetect_one(
+        self,
+        client: PaperlessClient,
+        ids: dict[str, int | None],
+        doc: PaperlessDocument,
+        inv: PaperlessInvoice,
+    ) -> bool | None:
+        """Neubewertung einer Rechnung. True: geändert, False: unverändert, None: gescheitert.
+
+        Ein abweichendes Ergebnis geht nur nach Paperless, wenn dort noch der von Lector
+        geschriebene Wert steht (oder das Feld leer ist). Hat inzwischen jemand etwas anderes
+        gesetzt, gilt der Paperless-Wert (Herkunft "paperless"); damit endet die Neubewertung.
+        """
+        result = await self._detect_payment(client, doc, inv)
+        if inv.payment_source == "einvoice" and result.source != "einvoice":
+            # E-Rechnung nicht lesbar (XML fehlt oder Abruf gescheitert): die Textvermutung
+            # darf den Wert aus der E-Rechnung nicht ersetzen; später erneut versuchen.
+            log.warning(
+                "Neubewertung für Dokument %s ohne E-Rechnung-XML übersprungen", doc.id
+            )
+            return None
+        if result.method == inv.payment_method and result.due_date == inv.due_date:
+            self.repo.set_payment_info(
+                inv.id, result.method, result.due_date, result.source, result.hint,
+                detector_version=DETECTOR_VERSION,
+            )
+            return False
+        pf = self._payment_field
+        if pf is not None:
+            option = self._payment_option_by_key.get(result.method)
+            if option is None:
+                log.warning(
+                    "Zahlart '%s' hat in Paperless keine Option, nichts geschrieben", result.method
+                )
+                return None
+            fresh = await client.get_document(doc.id)
+            current = client.select_value(fresh, pf.field_id)
+            local_option = self._payment_option_by_key.get(inv.payment_method or "")
+            if current and current != local_option:
+                key = self._payment_key_by_option.get(current)
+                if key is None:
+                    log.warning(
+                        "Zahlart-Option %s an Dokument %s nicht auflösbar, nichts geschrieben",
+                        current,
+                        doc.id,
+                    )
+                    self.repo.update_invoice(
+                        inv.id, payment_detector_version=DETECTOR_VERSION
+                    )
+                    return False
+                fresh_due = self._due_of(fresh, ids)
+                self.repo.set_payment_info(
+                    inv.id,
+                    key,
+                    date.fromisoformat(fresh_due) if fresh_due else None,
+                    "paperless",
+                    None,
+                    detector_version=None,
+                )
+                return False
+            values: dict[int, object] = {pf.field_id: option}
+            due_field_id = ids.get("cf_due_date")
+            if due_field_id is not None:
+                fresh_due = self._due_of(fresh, ids)
+                local_due = inv.due_date.isoformat() if inv.due_date else None
+                # Eine von Hand gesetzte Fälligkeit bleibt; nur leere oder von Lector
+                # geschriebene Werte werden ersetzt bzw. geleert.
+                if fresh_due in (None, local_due):
+                    if result.due_date is not None:
+                        values[due_field_id] = result.due_date.isoformat()
+                    elif fresh_due is not None:
+                        values[due_field_id] = None
+            await client.set_custom_fields(doc.id, values)
+        self.repo.set_payment_info(
+            inv.id, result.method, result.due_date, result.source, result.hint,
+            detector_version=DETECTOR_VERSION,
+        )
+        return True
 
     async def _push_local_payments(
         self,
