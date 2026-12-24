@@ -6,7 +6,12 @@ Dieses Modul ist bewusst rein (kein Netzwerk, kein IO) und deterministisch:
   (Code laut UNTDID 4461) samt Fälligkeitsdatum.
 - Sonst entscheiden Signalwörter im Rechnungstext (deutsch und englisch). Rangfolge bei
   widersprüchlichen Signalen: bezahlt > Lastschrift > Karte/PayPal > Überweisung.
-- Überweisung gilt auch ohne Signalwort, wenn eine gültige IBAN im Text steht.
+- Automatische Abrechnung über ein hinterlegtes Zahlungsmittel („BITTE NICHT BEZAHLEN“, „wird
+  automatisch belastet“, „automatically charged“) zählt als Karte/PayPal; ein bloßes „belastet“
+  ohne „automatisch“ ist kein Signal. Steht im selben Satz Bankkonto/SEPA, bleibt es Lastschrift.
+- „Zahlungsmittel/Zahlungsart: Onlinezahlung“ auf Kaufbelegen gilt als bezahlt.
+- Überweisung gilt auch ohne Signalwort, wenn eine gültige IBAN im Text steht (auch mit
+  Leerzeichen nach dem Ländercode: „DE 89 3704 …“).
 - Ohne jedes Signal ist die Zahlart `unbekannt`; ein Fälligkeitsdatum wird nie erfunden.
 """
 
@@ -27,6 +32,10 @@ PAYMENT_LABELS = {
     "bezahlt": "Bereits bezahlt",
     "unbekannt": "Unbekannt",
 }
+
+# Stand der Erkennungsregeln. Bei jeder Änderung der Regeln, die frühere Ergebnisse ändern kann,
+# um eins erhöhen: Lector bewertet dann seine eigenen (nicht manuellen) Werte einmal neu.
+DETECTOR_VERSION = 2
 
 _HINT_MAX = 200
 # Plausibles Fenster für ein Fälligkeitsdatum relativ zum Dokumentdatum.
@@ -68,6 +77,22 @@ _PAID_RE = _rx(
     r"\breceipt\s*:?\s*paid\b",
     r"\bstatus:?\s*paid\b",
     r"payment\s+will\s+appear\s+on",
+    # Kaufbeleg: Onlinezahlung als Zahlungsmittel (nicht: „Onlinezahlung möglich“).
+    # Gilt nur ohne Zahlungsaufforderung/Fälligkeit im Text (siehe _paid_signal_valid).
+    r"zahlungs(?:mittel|art)\s*:\s*onlinezahlung(?!\s*(?:möglich|verfügbar))",
+    r"bestelldatum\s+zahlungsmittel\b.{0,80}?\d{4}\s+onlinezahlung(?!\s*(?:möglich|verfügbar))",
+)
+# Zahlungsaufforderung, Fälligkeit oder Mahnung: dann ist „Onlinezahlung“ keine erfolgte Zahlung.
+_OPEN_PAYMENT_RE = _rx(
+    r"zahlbar\s+(?:bis|am|innerhalb|sofort|nach)",
+    r"bitte\s+überweis",
+    r"überweisen\s+sie",
+    r"zahlungsfrist",
+    r"zahlungsziel",
+    r"fällig\s+(?:am|bis)",
+    r"mahnung",
+    r"zahlungserinnerung",
+    r"zahlungsaufforderung",
 )
 # Vorbehalt vor „bereits bezahlt“ (Mahnung: „falls bereits bezahlt, ...“) hebt das Signal auf.
 _PAID_CONDITIONAL_RE = re.compile(
@@ -88,6 +113,10 @@ _AMOUNT_DUE_RE = re.compile(
 def _paid_signal_valid(text: str, m: re.Match[str]) -> bool:
     """Prüft einen „bezahlt“-Treffer auf Vorbehalt (Mahnung) und Betrag 0 bzw. offenen Betrag."""
     if _PAID_CONDITIONAL_RE.search(text[max(0, m.start() - 50) : m.start()]):
+        return False
+    if "onlinezahlung" in m.group(0).lower() and (
+        _OPEN_PAYMENT_RE.search(text) or _DUE_DATE_RE.search(text) or _DUE_DAYS_RE.search(text)
+    ):
         return False
     if _PAID_DISMISSAL_RE.search(text[m.end() : m.end() + 100]):
         return False
@@ -110,6 +139,39 @@ _DEBIT_RE = _rx(
     r"mandate\s+reference",
     r"creditor\s+identifier",
 )
+# Automatische Abrechnung über ein hinterlegtes Zahlungsmittel. „belastet“ allein ist kein Signal.
+_AUTO_RE = _rx(
+    r"bitte\s+nicht\s+bezahlen",
+    r"über\s+die\s+ausgewählte\s+zahlungsmethode\s+abgerechnet",
+    r"automatisch\b[^.!?]{0,40}?\bbelastet",
+    r"belastet\b[^.!?]{0,20}?\bautomatisch",
+    r"automatisch\s+abgerechnet",
+    r"automatically\s+(?:be\s+)?(?:charged|billed)",
+    r"will\s+be\s+charged\s+automatically",
+)
+# Bankbezug im selben Satz macht aus der automatischen Abrechnung eine Lastschrift.
+# „Konto“ allein ist kein Bankbezug (Kundenkonto bei Online-Diensten).
+_AUTO_BANK_RE = _rx(
+    r"bankkonto",
+    r"girokonto",
+    r"bankverbindung",
+    r"konto\s+bei\s+[^.!?]{0,40}bank",
+    r"\bsepa\b",
+    r"lastschrift",
+    r"bank\s+account",
+)
+_AUTO_NEGATION_RE = re.compile(r"\b(?:nicht|not|kein\w*|never)\b", re.IGNORECASE)
+_AUTO_CONTEXT_RE = re.compile(
+    r"zahlungsmethode|zahlungsmittel|abgerechnet|belastet", re.IGNORECASE
+)
+
+
+def _auto_signal_valid(text: str, m: re.Match[str]) -> bool:
+    """Prüft einen Treffer der automatischen Abrechnung auf Negation bzw. fehlenden Kontext."""
+    if m.group(0).lower().startswith("bitte"):
+        # „Bitte nicht bezahlen“ gilt nur zusammen mit Hinweis auf die Abrechnung (nächster Satz).
+        return bool(_AUTO_CONTEXT_RE.search(text[m.end() : m.end() + 150]))
+    return not _AUTO_NEGATION_RE.search(text[max(0, m.start() - 15) : m.end()])
 # Schwache Signale: im selben Satz wie ein Kartenwort („per Kreditkarte abgebucht“) zählt Karte.
 _DEBIT_WEAK_RE = _rx(
     r"eingezogen",
@@ -154,13 +216,14 @@ _TRANSFER_RE = _rx(
     r"please\s+transfer",
 )
 
-_IBAN_CAND_RE = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,34}")
+_IBAN_CAND_RE = re.compile(r"\b[A-Z]{2} ?\d{2}(?: ?[A-Z0-9]){11,34}")
 
 # Rangfolge: erster Treffer in dieser Reihenfolge gewinnt.
 _RULES = (
     ("bezahlt", _PAID_RE),
     ("lastschrift", _DEBIT_RE),
     ("lastschrift", _DEBIT_WEAK_RE),
+    ("karte_paypal", _AUTO_RE),
     ("karte_paypal", _CARD_RE),
     ("ueberweisung", _TRANSFER_RE),
 )
@@ -209,6 +272,12 @@ def _method_from_text(text: str) -> tuple[str, str | None]:
                 continue
             if method == "bezahlt" and not _paid_signal_valid(text, m):
                 continue
+            if pattern is _AUTO_RE:
+                if not _auto_signal_valid(text, m):
+                    continue
+                sentence = _sentence_hint(text, m.start(), m.end())
+                if _AUTO_BANK_RE.search(sentence):
+                    return "lastschrift", sentence
             return method, _sentence_hint(text, m.start(), m.end())
     iban = _first_iban(text)
     if iban is not None:
@@ -240,19 +309,22 @@ _MONTH_NAMES = "|".join(sorted(_MONTHS, key=len, reverse=True))
 _DATE_PATTERN = (
     r"(?P<num>\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})\b)"
     r"|(?P<iso>\d{4}-\d{2}-\d{2})"
+    r"|(?P<slash>\d{1,2}/\d{1,2}/\d{4})"  # TT/MM/JJJJ
     rf"|(?P<dmy>\d{{1,2}}\.?\s+(?:{_MONTH_NAMES})\.?,?\s+\d{{4}})"
-    rf"|(?P<mdy>(?:{_MONTH_NAMES})\.?\s+\d{{1,2}},?\s+\d{{4}})"
+    rf"|(?P<mdy>\b(?:{_MONTH_NAMES})\.?\s*\d{{1,2}},?\s+\d{{4}})"  # auch „Jun4, 2026“
 )
+_WEEKDAY = r"(?:(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag),?\s+)?"
 
 _DUE_KEY = (
     r"(?:zahlbar\s+(?:bis|am)"
     r"|fällig(?:keit(?:sdatum)?)?\s*(?:am|bis)?"
     r"|zahlungsziel"
+    r"|zahlungsfrist"
     r"|zu\s+zahlen\s+bis"
     r"|zahlung\s+bis"
     r"|bis\s+zum"
     r"|spätestens\s+(?:bis|am)"
-    r"|due(?:\s+(?:date|by|on))?"
+    r"|\bdue\s*(?:date|by|on)?"
     r"|payable\s+(?:by|until)"
     r"|payment\s+due"
     r"|pay\s+by"
@@ -260,7 +332,7 @@ _DUE_KEY = (
     r"|please\s+(?:pay|transfer)[^.!?\d]{0,40}?\bby)"
 )
 _DUE_DATE_RE = re.compile(
-    rf"{_DUE_KEY}\s*:?\s*(?:zum\s+|spätestens\s+|am\s+|den\s+)?(?:{_DATE_PATTERN})",
+    rf"{_DUE_KEY}\s*:?\s*(?:zum\s+|spätestens\s+|am\s+|den\s+)?{_WEEKDAY}(?:{_DATE_PATTERN})",
     re.IGNORECASE,
 )
 _DUE_DAYS_RE = re.compile(
@@ -284,6 +356,9 @@ def _parse_date(match: re.Match[str]) -> datetime.date | None:
             return datetime.date(year, int(m), int(d))
         if match.group("iso"):
             return datetime.date.fromisoformat(match.group("iso"))
+        if match.group("slash"):
+            d, m, y = match.group("slash").split("/")
+            return datetime.date(int(y), int(m), int(d))
         raw = match.group("dmy") or match.group("mdy")
         words = re.findall(r"[A-Za-zäöüÄÖÜ]+|\d+", raw)
         nums = [int(w) for w in words if w.isdigit()]
@@ -302,9 +377,19 @@ def _plausible(due: datetime.date, document_date: datetime.date | None) -> bool:
     return -_DUE_DAYS_BEFORE <= delta <= _DUE_DAYS_AFTER
 
 
+def _slash_ambiguous_english(key: str, m: re.Match[str]) -> bool:
+    """Slash-Datum nach englischem Fälligkeitsschlüssel: nur eindeutig (TT/MM oder MM/TT)."""
+    if not re.search(r"\b(?:due|pay\s+by|payable|please)\b", key, re.IGNORECASE):
+        return False
+    first, second, _ = (int(x) for x in m.group("slash").split("/"))
+    return not (first > 12 or first == second)
+
+
 def _due_from_text(text: str, document_date: datetime.date | None) -> datetime.date | None:
     for m in _DUE_DATE_RE.finditer(text):
         if _NOT_DUE_CONTEXT_RE.search(text[max(0, m.start() - 40) : m.start()]):
+            continue
+        if m.group("slash") and _slash_ambiguous_english(text[m.start() : m.start("slash")], m):
             continue
         due = _parse_date(m)
         if due is not None and _plausible(due, document_date):

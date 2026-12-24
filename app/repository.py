@@ -95,7 +95,7 @@ _INVOICE_COLUMNS = (
     "purpose, source, giro_status, sevdesk_status, sevdesk_voucher_id, paid, exported_at, "
     "written_back_at, last_synced_at, error_message, document_date, created_at, "
     "recipient_label, paperless_voucher_ref, review_reason, "
-    "payment_method, payment_source, payment_hint, due_date"
+    "payment_method, payment_source, payment_hint, due_date, payment_detector_version"
 )
 
 _DOC_COLUMNS = (
@@ -202,6 +202,7 @@ def _parse_invoice(row: sqlite3.Row) -> PaperlessInvoice:
         payment_source=row["payment_source"],
         payment_hint=row["payment_hint"],
         due_date=_parse_date(row["due_date"]),
+        payment_detector_version=row["payment_detector_version"],
     )
 
 
@@ -1184,6 +1185,18 @@ class Repository:
                 values["payment_method"] = method
                 values["payment_source"] = "paperless"
                 values["payment_hint"] = None
+            elif (
+                existing["payment_source"] in ("text", "einvoice")
+                and "due_date" in values
+                and values["due_date"] != existing["due_date"]
+            ):
+                # Gleiche Zahlart, aber abweichende Fälligkeit in Paperless (due_date kommt nur
+                # bei aufgelöstem Feld an): Ein Mensch hat den Eintrag angefasst, er fällt aus
+                # der Neubewertung. Lectors eigene Schreibvorgänge hinterlassen lokal und in
+                # Paperless dieselbe Fälligkeit. Setzt jemand exakt den erkannten Wert, ist das
+                # nicht unterscheidbar und gilt weiter als Wert von Lector.
+                values["payment_source"] = "paperless"
+                values["payment_hint"] = None
         if existing is not None:
             before = _parse_invoice(existing)
             if all(existing[name] == value for name, value in values.items()):
@@ -1307,6 +1320,27 @@ class Repository:
             prefer_last,
         )
 
+    def invoices_needing_redetection(
+        self,
+        limit: int,
+        paperless_ids: Collection[int] | None = None,
+        prefer_last: Collection[int] = (),
+        *,
+        version: int,
+    ) -> list[PaperlessInvoice]:
+        """Von Lector erkannte Zahlarten (text/einvoice) mit älterem Regelstand als version.
+
+        Betrifft auch Zeilen mit NULL (vor Einführung der Spalte erkannt). Manuelle und aus
+        Paperless übernommene Werte kommen nie vor.
+        """
+        return self._invoices_by_payment(
+            "payment_method IS NOT NULL AND payment_source IN ('text', 'einvoice') "
+            f"AND (payment_detector_version IS NULL OR payment_detector_version < {int(version)})",
+            limit,
+            paperless_ids,
+            prefer_last,
+        )
+
     def _invoices_by_payment(
         self,
         where: str,
@@ -1334,8 +1368,13 @@ class Repository:
         due_date: date | None,
         source: str,
         hint: str | None | _Unset = _UNSET,
+        detector_version: int | None | _Unset = _UNSET,
     ) -> None:
-        """Speichert Zahlart, Fälligkeit, Herkunft; ohne hint bleibt der Hinweis unverändert."""
+        """Speichert Zahlart, Fälligkeit, Herkunft; ohne hint bleibt der Hinweis unverändert.
+
+        detector_version hält den Regelstand der Erkennung fest (nur bei Herkunft text/einvoice
+        sinnvoll); ohne Angabe bleibt der gespeicherte Stand unverändert.
+        """
         fields: dict[str, object] = {
             "payment_method": method,
             "due_date": due_date.isoformat() if due_date else None,
@@ -1343,6 +1382,8 @@ class Repository:
         }
         if not isinstance(hint, _Unset):
             fields["payment_hint"] = hint
+        if not isinstance(detector_version, _Unset):
+            fields["payment_detector_version"] = detector_version
         self.update_invoice(invoice_id, **fields)
 
     def update_invoice(self, invoice_id: int, **fields: object) -> None:

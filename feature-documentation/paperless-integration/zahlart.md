@@ -36,26 +36,29 @@ Ohne Zahlungsmittel aus der E-Rechnung prüft Lector die Regeln in dieser Rangfo
 
 | Rang | Zahlart | Signale (Auszug) |
 |---|---|---|
-| 1 | Bereits bezahlt | „bereits bezahlt“, „beglichen“, „dankend erhalten“, „Zahlung eingegangen“, „bezahlt am“, „already paid“, „paid in full“, „amount paid“ |
+| 1 | Bereits bezahlt | „bereits bezahlt“, „beglichen“, „dankend erhalten“, „Zahlung eingegangen“, „bezahlt am“, „already paid“, „paid in full“, „amount paid“, „Zahlungsmittel: Onlinezahlung“ (Kaufbeleg) |
 | 2 | Lastschrift | „Lastschrift“, „Einzugsermächtigung“, „Bankeinzug“, „SEPA-Mandat“, „Mandatsreferenz“, „Gläubiger-ID“, „direct debit“ |
 | 3 | Lastschrift (schwach) | „eingezogen“, „abgebucht“, „abbuchen“, „einziehen“. Zählt nur, wenn im selben Satz kein Kartenwort steht |
-| 4 | Karte/PayPal | „PayPal“, „Kreditkarte“, „Visa“, „Mastercard“, „American Express“, „Girocard“, „EC-Karte“, „Kartenzahlung“. Schwach: „online bezahlen“, „Standardzahlungsmittel“, „hinterlegtes Zahlungsmittel“, „Apple Pay“, „Google Pay“ |
+| 4 | Karte/PayPal | „PayPal“, „Kreditkarte“, „Visa“, „Mastercard“, „American Express“, „Girocard“, „EC-Karte“, „Kartenzahlung“. Schwach: „online bezahlen“, „Standardzahlungsmittel“, „hinterlegtes Zahlungsmittel“, „Apple Pay“, „Google Pay“. Automatische Abrechnung über das hinterlegte Zahlungsmittel („Bitte nicht bezahlen“, „wird automatisch belastet“, „automatically charged“), siehe unten |
 | 5 | Überweisung | „überweisen“, „Überweisung“, „Bankverbindung“, „bank transfer“, „wire transfer“, „please transfer“ |
 
 Die vollständigen Muster stehen in `app/zahlart.py` (`_PAID_RE`, `_DEBIT_RE`, `_DEBIT_WEAK_RE`, `_CARD_RE`, `_TRANSFER_RE`).
 
 Besonderheiten:
 
-- **Eigene IBAN im Fuß:** Findet sich kein Signal, aber eine gültige IBAN im Text, gilt Überweisung. Der Hinweis zeigt den Ausschnitt um die IBAN. Eine Lastschrift mit eigener IBAN im Fuß bleibt Lastschrift, weil die Lastschrift-Signale vorher greifen.
+- **Eigene IBAN im Fuß:** Findet sich kein Signal, aber eine gültige IBAN im Text, gilt Überweisung. Die IBAN darf Leerzeichen enthalten, auch nach dem Ländercode (etwa „DE 89 3704 …“). Der Hinweis zeigt den Ausschnitt um die IBAN. Eine Lastschrift mit eigener IBAN im Fuß bleibt Lastschrift, weil die Lastschrift-Signale vorher greifen.
 - **Konditional vor „bereits bezahlt“:** Steht kurz vor dem Treffer ein Wort wie „falls“, „sofern“, „wenn“ oder „if“ im selben Satz, zählt das Signal „bereits bezahlt“ nicht. Das trifft etwa Mahnungen.
 - **Schwaches Lastschrift-Signal:** Steht im selben Satz ein Kartenwort, wird das schwache Signal übergangen. Dann kann Karte/PayPal greifen.
+- **Automatische Abrechnung:** „Bitte nicht bezahlen“ und „über die ausgewählte Zahlungsmethode abgerechnet“ zählen für sich. „Automatisch“ zählt mit „belastet“ oder „abgerechnet“ im selben Satz, ebenso „automatically charged“, „automatically billed“ und „will be charged automatically“. Ein bloßes „belastet“ ist kein Signal. Die Abrechnung löst das hinterlegte Zahlungsmittel aus, daher ergibt sie Karte/PayPal. Steht im selben Satz ein Bankbezug („Bankkonto“, „SEPA“, „Lastschrift“, „bank account“), wird daraus Lastschrift. Der Hinweis ist dann dieser Satz. Der Text sagt nicht, welches Zahlungsmittel tatsächlich hinterlegt ist.
+- **Onlinezahlung:** „Zahlungsmittel: Onlinezahlung“ bzw. „Zahlungsart: Onlinezahlung“ auf Kaufbelegen gilt als bereits bezahlt. „Onlinezahlung möglich“ ist kein Signal. Auch eine Zeile „Bestelldatum … Zahlungsmittel … Onlinezahlung“ zählt.
+- **Datumsformate:** Zusätzlich erkennt Lector `15/01/2027` (immer Tag/Monat/Jahr, nie Monat/Tag) und `Jun4, 2026` (Monatsname ohne Leerzeichen zur Zahl). Ein deutscher Wochentag direkt vor dem Datum, etwa „Freitag, 15. Januar 2027“, stört die Erkennung nicht.
 
 ### Fälligkeit
 
 Das Fälligkeitsdatum übernimmt der erste Treffer dieser Reihenfolge:
 
 1. **E-Rechnung:** `DueDate` (UBL), `PaymentDueDate` oder `DueDateDateTime` (CII). Dieser Wert wird nicht auf Plausibilität geprüft.
-2. **Datum nach Schlüsselwort im Text:** „zahlbar bis“, „zahlbar am“, „fällig am“, „fällig bis“, „Zahlungsziel“, „zu zahlen bis“, „bis zum“, „spätestens bis“, „due date“, „payable by“, „payment due“, „pay by“ sowie „überweisen/zahlen/begleichen Sie … bis“. Akzeptierte Formate: `15.01.2027`, `15.01.27`, `2027-01-15`, `15. Januar 2027`, `January 15, 2027`.
+2. **Datum nach Schlüsselwort im Text:** „zahlbar bis“, „zahlbar am“, „fällig am“, „fällig bis“, „Zahlungsziel“, „zu zahlen bis“, „bis zum“, „spätestens bis“, „Zahlungsfrist“, „due date“, „due by“, „due on“, „due“ (auch ohne „date“), „payable by“, „payment due“, „pay by“ sowie „überweisen/zahlen/begleichen Sie … bis“. Akzeptierte Formate: `15.01.2027`, `15.01.27`, `2027-01-15`, `15/01/2027`, `15. Januar 2027`, `Jun4, 2026`, `January 15, 2027`.
    Treffer werden übergangen, wenn 40 Zeichen davor Begriffe wie „Leistung“, „Zeitraum“, „Lieferung“, „geliefert“, „period“ oder „Abrechnung“ stehen. „Bis zum“ bei einem Leistungszeitraum ist damit keine Frist.
 3. **Frist in Tagen ab dem Rechnungsdatum:** etwa „innerhalb von 14 Tagen“, „binnen 14 Tagen“, „within 14 days“, „zahlbar in 14 Tagen“, „net 14 days“ oder „14 Tage nach Rechnungsdatum“ (auch Erhalt oder Eingang). Ergebnis ist das Dokumentdatum plus die Tage. Ohne Dokumentdatum gibt es keine Frist.
 
@@ -110,6 +113,27 @@ Regeln des Nachlaufs:
 - Ist die Zahlart in Paperless gesetzt und „Fällig am“ leer, leert der Sync die lokale Fälligkeit.
 - Der Rückschrieb erfolgt je Rechnung. Scheitert er mit einem Fehler, bleibt die lokale Zahlart leer; der nächste Lauf versucht es erneut. Ein Verbindungsfehler bricht den Sync-Lauf ab.
 - Bei Kandidaten protokolliert der Lauf `Zahlart nachgetragen: <n> von <m> Rechnungen` auf INFO-Ebene.
+## Regelstand und Neubewertung
+
+Die Erkennungsregeln ändern sich. Damit Ergebnisse früherer Regeln nicht stehen bleiben, trägt jede Erkennung ihren Regelstand.
+
+- **Regelstand:** `DETECTOR_VERSION` in `app/zahlart.py` (aktuell `2`). Die Erkennung schreibt ihn bei Herkunft `text` oder `einvoice` in die Spalte `payment_detector_version` (Migration in `app/db.py`). Werte aus Paperless setzen die Spalte auf `NULL`; bei Herkunft `manual` bleibt der gespeicherte Stand unverändert. `NULL` heißt: vor Einführung der Spalte erkannt oder nicht von Lector erkannt. Der Code behandelt `NULL` wie einen älteren Stand.
+- **Wann erhöhen:** Wenn eine Änderung in `app/zahlart.py` das Ergebnis früherer Erkennungen ändern kann, also Signalwörter, Rangfolge, Datumsmuster, Fälligkeitsschlüssel oder Plausibilität. Der Code verlangt dies bei jeder Regeländerung, die frühere Ergebnisse ändern kann. Reine Umstrukturierungen ohne Wirkung auf das Ergebnis brauchen keine Erhöhung.
+- **Was neu bewertet wird:** Rechnungen mit Zahlart, Herkunft `text` oder `einvoice` und Regelstand `NULL` oder kleiner als `DETECTOR_VERSION`. Die Auswahl macht `Repository.invoices_needing_redetection`. Das ist die Stale-Prüfung: Sie vergleicht den gespeicherten Stand mit `DETECTOR_VERSION`.
+- **Was nicht neu bewertet wird:** Herkunft `manual` und `paperless`, Rechnungen ohne Zahlart (die holt der Nachlauf nach) und Rechnungen mit aktuellem Stand.
+- **Ablauf:** `_redetect_payments` in `app/paperless_sync.py` läuft in `_backfill_payment_methods` nach dem Nachlauf und nach dem Nachtrag. Er hat eine eigene Auswahl mit derselben Obergrenze `PAYMENT_BACKFILL_BATCH`; die Portion des Nachlaufs teilt er sich nicht. Er arbeitet mit den Dokumenten des laufenden Abrufs. Gescheiterte Rechnungen kommen ans Ende, über dieselbe Merkliste wie beim Nachlauf. Solange `_payment_error` gesetzt ist, läuft die Neubewertung nicht.
+- **Gleiches Ergebnis:** Es wird nur der Regelstand auf den aktuellen Stand gesetzt. Nichts wird geschrieben.
+- **Anderes Ergebnis:** Lector liest das Dokument in Paperless frisch.
+  - Steht dort noch der von Lector geschriebene Wert oder ist das Feld leer, schreibt Lector Zahlart und Fälligkeit nach Paperless und speichert sie lokal mit aktuellem Regelstand.
+  - Steht dort ein anderer, auflösbarer Wert, gilt er. Lector speichert ihn lokal mit Herkunft `paperless` und ohne Regelstand. Nach Paperless wird nichts geschrieben, und für diese Rechnung endet die Neubewertung.
+  - Ist die neue Zahlart in Paperless keine Option, schreibt Lector nichts, protokolliert eine Warnung und versucht die Rechnung im nächsten Lauf erneut.
+  - Ist das Zahlart-Feld in Paperless nicht aufgelöst, speichert Lector das neue Ergebnis nur lokal.
+- **Fälligkeit:** Ändert jemand in Paperless nur „Fällig am“ eines von Lector erkannten Eintrags, setzt der nächste Upsert die Herkunft auf `paperless`; der Eintrag fällt damit aus der Neubewertung, und ein von Hand gesetztes Datum bleibt stehen. Ein von Lector geschriebenes Datum ersetzt die neue Erkennung; findet sie kein Datum, leert Lector ein von ihm geschriebenes Feld. Grenze: Setzt jemand in Paperless genau den Wert, den Lector erkannt hat, ist das nicht unterscheidbar und gilt als Lectors Wert.
+- **E-Rechnungen:** Stammt der Wert aus der E-Rechnung und fehlt das XML bei der Neubewertung (Abruf gescheitert), ändert Lector nichts, hebt den Regelstand nicht an und versucht es später erneut. Eine Textvermutung ersetzt nie einen E-Rechnungs-Wert.
+- **Auto-Abrechnung, Onlinezahlung, Datumsformate (Regelstand 2):** „automatisch … belastet/abgerechnet“ gilt nicht bei Verneinung; „bitte nicht bezahlen“ zählt nur zusammen mit Zahlungsmethode, Zahlungsmittel, abgerechnet oder belastet. „Onlinezahlung“ gilt nicht als bezahlt, wenn der Text eine Zahlungsaufforderung, Frist oder Mahnung enthält. Ein Slash-Datum in englischem Fälligkeitskontext zählt nur, wenn es eindeutig ist (Tag > 12 oder Tag = Monat).
+- **Fehler:** Scheitert eine Rechnung mit einem anderen Fehler, protokolliert Lector die Ausnahme und versucht es im nächsten Lauf erneut. Ein Verbindungsfehler (`httpx.TransportError`) bricht den Sync-Lauf ab.
+- **Log:** `Zahlart neu bewertet: <geprüft> von <Kandidaten> Rechnungen, <geändert> geändert` auf INFO-Ebene (Logger `lector.paperless_sync`). Die Zeile erscheint nur, wenn Kandidaten vorhanden waren. „Geprüft“ zählt die erfolgreich bewerteten Rechnungen, gescheiterte nicht. „Geändert“ zählt nur die Rechnungen, die Lector neu geschrieben hat.
+
 ## Korrektur von Hand
 
 `PaperlessSync.set_payment_method(invoice_id, method, due_date)` speichert eine Korrektur:
@@ -138,10 +162,11 @@ Die Rechnungsübersicht hat die Checkbox „Zu überweisen“. Sie setzt den Par
 
 ## Schnittstelle im Code
 
-- `Repository.set_payment_info(invoice_id, method, due_date, source, hint)`: speichert Zahlart, Fälligkeit und Herkunft. Ohne `hint` bleibt der Hinweis stehen.
+- `Repository.set_payment_info(invoice_id, method, due_date, source, hint, detector_version)`: speichert Zahlart, Fälligkeit und Herkunft. Ohne `hint` bleibt der Hinweis stehen; ohne `detector_version` bleibt der gespeicherte Regelstand stehen.
+- `Repository.invoices_needing_redetection(limit, paperless_ids, prefer_last, *, version)`: Rechnungen mit älterem Regelstand (Neubewertung).
 - `Repository.invoices_without_payment_method(limit, paperless_ids=None)`: Rechnungen ohne Zahlart, älteste zuerst.
 - `Repository.upsert_invoices` mit `InvoiceUpsert.payment_method` und `due_date`: Werte aus Paperless. `_UNSET` lässt den lokalen Wert stehen. Zahlart und Fälligkeit zählen zu den verglichenen Angaben der Änderungserkennung; eine Änderung löst Schreiben und Live-Signal aus (siehe [sync-und-aktionen.md](sync-und-aktionen.md)).
-- Spalten in `paperless_invoices`: `payment_method`, `payment_source` (`einvoice`, `text`, `manual`, `paperless`), `payment_hint` und `due_date`. Die Migration steht in `app/db.py`. NULL bei `payment_method` heißt „noch nicht erkannt“.
+- Spalten in `paperless_invoices`: `payment_method`, `payment_source` (`einvoice`, `text`, `manual`, `paperless`), `payment_hint`, `due_date` und `payment_detector_version` (Regelstand, siehe [Regelstand und Neubewertung](#regelstand-und-neubewertung)). Die Migration steht in `app/db.py`. NULL bei `payment_method` heißt „noch nicht erkannt“.
 
 Die JSON-Schnittstelle liefert `payment_method`, `due_date` und `payment_source` in jeder Rechnung, `payment_hint` im Detail, filtert mit `zahlart=offen` und korrigiert mit `PUT /api/v1/invoices/{invoice_id}/payment-method`. Einzelheiten in [app-schnittstelle.md](../app-schnittstelle.md#zahlart-korrigieren).
 
@@ -157,7 +182,7 @@ Gilt nur mit `FEATURE_PAPERLESS_SYNC` (siehe `enabled` in `PaperlessSync`). Die 
 
 ## Bekannte Grenzen
 
-- **Kleine Stichprobe:** Die Signalwörter sind an 16 Rechnungstexten aus dem Bestand geschärft. Sie stehen als Fälle in `tests/test_zahlart.py` (`BESTAND`). Gegenprobe (2026-12-23) mit 25 ungesehenen Bestandsdokumenten, darunter 2 Gehaltsabrechnungen, die als Rechnung nicht vorkommen: ohne groben Fehler. Daraus kamen drei Nachschärfungen (Stripe-Rechnungen mit „Online bezahlen“, OVH mit „Standardzahlungsmittel“, „Zahlbar innerhalb von 14 Tagen“), dazu zwei Fehlklassifikationen aus dem Review (Mahnung mit „Sollten Sie bereits …“, „Amount paid: 0,00“). Rechnungen ohne jedes Signal (etwa reine Bestellbestätigungen) bleiben „unbekannt“ und erscheinen unter „Zu überweisen“.
+- **Kleine Stichprobe:** Die Signalwörter sind an 16 Rechnungstexten aus dem Bestand geschärft. Sie stehen als Fälle in `tests/test_zahlart.py` (`BESTAND`). Gegenprobe (2026-12-23) mit 25 ungesehenen Bestandsdokumenten, darunter 2 Gehaltsabrechnungen, die als Rechnung nicht vorkommen: ohne groben Fehler. Daraus kamen drei Nachschärfungen (Stripe-Rechnungen mit „Online bezahlen“, OVH mit „Standardzahlungsmittel“, „Zahlbar innerhalb von 14 Tagen“), dazu zwei Fehlklassifikationen aus dem Review (Mahnung mit „Sollten Sie bereits …“, „Amount paid: 0,00“). Rechnungen ohne jedes Signal (etwa reine Bestellbestätigungen) bleiben „unbekannt“ und erscheinen unter „Zu überweisen“. Abnahme am 2026-12-24 nach dem Rollout: Die Stichprobe zeigte Lücken bei automatischer Abbuchung (SaaS-Rechnungen), „Onlinezahlung“, IBAN mit Leerzeichen nach dem Ländercode und weiteren Datumsformaten. Behoben mit Regelstand 2 (siehe [Regelstand und Neubewertung](#regelstand-und-neubewertung)).
 - **OVH:** OVH-Rechnungen nennen „Standardzahlungsmittel“. Das Wort zählt als schwaches Kartensignal. Fall 15 in `tests/test_zahlart.py` prüft, dass daraus `karte_paypal` wird. Ob das dem tatsächlich hinterlegten Zahlungsmittel entspricht, sagt der Text nicht.
 - **Stripe:** „Online bezahlen“ zählt als schwaches Kartensignal. Stripe-Rechnungen ergeben daher Karte/PayPal. Der Text sagt damit nicht, welches Zahlungsmittel tatsächlich hinterlegt ist.
 - **Fenster ohne Lock:** siehe [Korrektur von Hand](#korrektur-von-hand).

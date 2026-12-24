@@ -207,6 +207,146 @@ def test_amount_paid_null_ist_nicht_bezahlt():
     assert detect("Amount paid 50,00 EUR Amount due 0,00 EUR").method == "bezahlt"
 
 
+# --- Nachschärfung aus der Abnahme ------------------------------------------
+
+
+def test_nicht_bezahlen_ist_automatische_abrechnung():
+    text = (
+        "Zahlungsanweisungen: BITTE NICHT BEZAHLEN . Der fällige Betrag wird über die "
+        "ausgewählte Zahlungsmethode abgerechnet. Fälligkeitsdatum: 17/05/2026"
+    )
+    r = detect(text, document_date=D(2026, 5, 10))
+    assert (r.method, r.due_date) == ("karte_paypal", D(2026, 5, 17))
+
+
+def test_datum_mit_schraegstrich_nur_in_fenster():
+    r = detect("Fälligkeitsdatum: 17/05/2027", document_date=D(2026, 5, 10))
+    assert r.due_date is None
+
+
+def test_automatisch_belastet_ist_karte():
+    r = detect("Dein Konto wird automatisch mit dem fälligen Betrag belastet .")
+    assert r.method == "karte_paypal"
+    assert detect("We will be automatically charged on the due date.").method == "karte_paypal"
+    assert detect("Der Betrag wird automatisch abgerechnet.").method == "karte_paypal"
+
+
+def test_automatisch_belastet_mit_bankbezug_bleibt_lastschrift():
+    r = detect("Ihr Bankkonto wird automatisch mit dem Betrag belastet.")
+    assert r.method == "lastschrift"
+    r = detect("Ihr Konto wird automatisch per SEPA-Lastschrift belastet.")
+    assert r.method == "lastschrift"
+
+
+def test_belastet_ohne_automatisch_ist_kein_signal():
+    r = detect("Ihr Konto wurde am 05.05.2026 mit 12,00 EUR belastet. Kontoauszug Nr. 5")
+    assert r.method == "unbekannt"
+    assert detect("Das Konto wird belastet, sobald Sie zustimmen.").method == "unbekannt"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bestellnummer Bestelldatum Zahlungsmittel 08.04.2026 307328990 08.04.2026 Onlinezahlung",
+        "Zahlungsmittel: Onlinezahlung",
+        "Zahlungsart: Onlinezahlung",
+    ],
+)
+def test_onlinezahlung_ist_bezahlt(text):
+    assert detect(text, document_date=D(2026, 4, 8)).method == "bezahlt"
+
+
+def test_onlinezahlung_moeglich_ist_nicht_bezahlt():
+    r = detect("Zahlungsbedingungen: Onlinezahlung möglich. Zahlbar innerhalb 14 Tagen.")
+    assert r.method != "bezahlt"
+    r = detect("Falls Zahlungsart: Onlinezahlung gewählt wurde, buchen wir den Betrag später.")
+    assert r.method != "bezahlt"
+
+
+def test_iban_mit_leerzeichen_nach_laendercode():
+    r = detect("IBAN-Nr.:DE 89 3704 0044 0532 0130 00 Zahlbar sofort rein netto, ohne Abzug .")
+    assert r.method == "ueberweisung"
+    assert "DE 89 3704" in (r.hint or "")
+
+
+def test_iban_mit_leerzeichen_ungueltige_pruefsumme():
+    assert detect("IBAN-Nr.:DE 12 3704 0044 0532 0130 00").method == "unbekannt"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Duedate Jun4, 2026", "Due date Jun 4, 2026", "Due Jun 4, 2026"],
+)
+def test_englische_faelligkeit_zusammengeschrieben(text):
+    assert detect(text, document_date=D(2026, 5, 20)).due_date == D(2026, 6, 4)
+
+
+def test_zahlungsfrist_mit_wochentag():
+    r = detect("Zahlungsfrist: Samstag, 23. Mai 2026", document_date=D(2026, 5, 10))
+    assert r.due_date == D(2026, 5, 23)
+
+
+def test_monatsname_im_wort_ist_kein_datum():
+    r = detect("Due grammar 4, 2026", document_date=D(2026, 5, 20))
+    assert r.due_date is None
+
+
+# --- Nachbesserung nach Review ---------------------------------------------
+
+
+def test_auto_mit_girokonto_ist_lastschrift():
+    r = detect("Der Betrag wird automatisch von Ihrem Girokonto belastet.")
+    assert r.method == "lastschrift"
+    r = detect("Der Betrag wird automatisch von Ihrem Konto bei der Beispiel-Bank belastet.")
+    assert r.method == "lastschrift"
+
+
+def test_auto_mit_kundenkonto_bleibt_karte():
+    r = detect("Dein Konto wird automatisch mit dem fälligen Betrag belastet.")
+    assert r.method == "karte_paypal"
+
+
+def test_auto_negiert_ist_kein_signal():
+    text = "Ihr Konto wird nicht automatisch belastet. Bitte überweisen Sie bis 15.01.2027."
+    r = detect(text, document_date=D(2027, 1, 5))
+    assert (r.method, r.due_date) == ("ueberweisung", D(2027, 1, 15))
+    assert detect("Your account will not be automatically charged.").method == "unbekannt"
+
+
+def test_bitte_nicht_bezahlen_allein_ist_kein_signal():
+    assert detect("Gutschrift Nr. 5. Bitte nicht bezahlen.").method == "unbekannt"
+    r = detect("Angebot, bitte nicht bezahlen. Gültig bis Ende des Monats.")
+    assert r.method == "unbekannt"
+
+
+def test_onlinezahlung_mit_zahlungsaufforderung_ist_nicht_bezahlt():
+    text = (
+        "Zahlungsart: Onlinezahlung. Zahlbar bis 15.01.2027. "
+        "IBAN: DE89370400440532013000"
+    )
+    r = detect(text, document_date=D(2027, 1, 5))
+    assert (r.method, r.due_date) == ("ueberweisung", D(2027, 1, 15))
+    r = detect("Zahlungsmittel: Onlinezahlung. Bitte überweisen Sie den Betrag.")
+    assert r.method != "bezahlt"
+    r = detect("Mahnung. Zahlungsmittel: Onlinezahlung")
+    assert r.method != "bezahlt"
+
+
+def test_onlinezahlung_tabelle_moeglich_ist_nicht_bezahlt():
+    r = detect("Bestelldatum Zahlungsmittel 08.04.2026 Onlinezahlung möglich")
+    assert r.method != "bezahlt"
+
+
+def test_slash_datum_englisch_nur_wenn_eindeutig():
+    d = D(2026, 5, 10)
+    assert detect("Payment due 17/05/2026", document_date=d).due_date == D(2026, 5, 17)
+    assert detect("Due 12/12/2026", document_date=D(2026, 12, 1)).due_date == D(2026, 12, 12)
+    assert detect("Payment due 05/06/2026", document_date=D(2026, 5, 10)).due_date is None
+    # Deutscher Kontext bleibt Tag/Monat.
+    r = detect("Fälligkeitsdatum: 05/06/2026", document_date=D(2026, 5, 10))
+    assert r.due_date == D(2026, 6, 5)
+
+
 # --- Bestandstexte ---------------------------------------------------------
 # Anonymisierte Ausschnitte aus dem Bestand (16 Fälle, Task 1.3 plus Nachträge).
 # Trefferquote auf diesen Fällen: 16 von 16 (Zahlart und Fälligkeit). Die Stichprobe ist klein und

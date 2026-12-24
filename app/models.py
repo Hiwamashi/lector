@@ -176,6 +176,8 @@ class PaperlessInvoice:
     payment_source: str | None = None
     payment_hint: str | None = None
     due_date: date | None = None
+    # Regelstand der Erkennung (zahlart.DETECTOR_VERSION); None = älter oder unbekannt.
+    payment_detector_version: int | None = None
 
 
 class MatchKind(StrEnum):

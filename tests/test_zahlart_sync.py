@@ -159,9 +159,14 @@ def test_migration_ergaenzt_spalten_in_bestehender_db(tmp_path):
     init_db(conn)
 
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(paperless_invoices)")}
-    assert {"payment_method", "payment_source", "payment_hint", "due_date"} <= cols
-    row = conn.execute("SELECT payment_method, due_date FROM paperless_invoices").fetchone()
+    assert {
+        "payment_method", "payment_source", "payment_hint", "due_date", "payment_detector_version",
+    } <= cols
+    row = conn.execute(
+        "SELECT payment_method, due_date, payment_detector_version FROM paperless_invoices"
+    ).fetchone()
     assert row["payment_method"] is None and row["due_date"] is None
+    assert row["payment_detector_version"] is None
 
 
 def test_repository_zahlart_lesen_schreiben(tmp_path):
@@ -676,3 +681,154 @@ async def test_leeres_faellig_am_in_paperless_leert_lokale_faelligkeit(tmp_path,
 
     inv = repo.get_invoice_by_paperless(1)
     assert inv.due_date is None and inv.payment_method == "ueberweisung"
+
+
+# ---- Neubewertung nach Regel-Update ---------------------------------------------
+
+
+def _seed_eigener_wert(repo, client, doc_id, method, due=None, source="text", version=None):
+    """Rechnung mit von Lector erkanntem Wert, lokal und in Paperless (Regelstand version)."""
+    inv_id = repo.upsert_invoice(paperless_id=doc_id, title=f"R{doc_id}", correspondent=None)
+    repo.set_payment_info(inv_id, method, due, source, "alt", detector_version=version)
+    fields = [{"field": PAY_FIELD, "value": OPT[method]}]
+    if due:
+        fields.append({"field": DUE_FIELD, "value": due.isoformat()})
+    client.docs[doc_id].custom_fields = fields
+    return inv_id
+
+
+async def test_neubewertung_ersetzt_eigenen_wert_in_paperless_und_lokal(tmp_path, monkeypatch):
+    sync, repo, client, _ = _setup(tmp_path, monkeypatch, [_doc(1, "txt")])
+    inv_id = _seed_eigener_wert(repo, client, 1, "ueberweisung", datetime.date(2026, 12, 20))
+    _fake_detect(monkeypatch, {"txt": _res("lastschrift", None, hint="Einzug")})
+
+    await sync.sync_once()
+
+    assert client.writes == [(1, {PAY_FIELD: "o-ls", DUE_FIELD: None})]
+    inv = repo.get_invoice(inv_id)
+    assert (inv.payment_method, inv.payment_source, inv.payment_hint) == (
+        "lastschrift", "text", "Einzug",
+    )
+    assert inv.due_date is None and inv.payment_detector_version == paperless_sync.DETECTOR_VERSION
+    # Der nächste Lauf übernimmt das Ergebnis nicht als "paperless" und bewertet nicht erneut.
+    await sync.sync_once()
+    assert len(client.writes) == 1
+    assert repo.get_invoice(inv_id).payment_source == "text"
+
+
+async def test_neubewertung_gleiches_ergebnis_hebt_nur_version_an(tmp_path, monkeypatch):
+    sync, repo, client, _ = _setup(tmp_path, monkeypatch, [_doc(1, "txt")])
+    due = datetime.date(2026, 12, 20)
+    inv_id = _seed_eigener_wert(repo, client, 1, "lastschrift", due)
+    calls = _fake_detect(monkeypatch, {"txt": _res("lastschrift", due)})
+
+    await sync.sync_once()
+    await sync.sync_once()
+
+    assert client.writes == [] and calls == ["txt"]
+    inv = repo.get_invoice(inv_id)
+    assert inv.payment_detector_version == paperless_sync.DETECTOR_VERSION
+    assert inv.payment_method == "lastschrift"
+
+
+async def test_neubewertung_fasst_manuelle_und_paperless_werte_nie_an(tmp_path, monkeypatch):
+    docs = [_doc(1, "a"), _doc(2, "b")]
+    sync, repo, client, _ = _setup(tmp_path, monkeypatch, docs)
+    manuell = _seed_eigener_wert(repo, client, 1, "bezahlt", source="manual")
+    fremd = _seed_eigener_wert(repo, client, 2, "karte_paypal", source="paperless")
+    calls = _fake_detect(monkeypatch, {"a": _res("ueberweisung"), "b": _res("ueberweisung")})
+
+    await sync.sync_once()
+
+    assert calls == [] and client.writes == []
+    assert repo.get_invoice(manuell).payment_method == "bezahlt"
+    assert repo.get_invoice(fremd).payment_method == "karte_paypal"
+    assert repo.invoices_needing_redetection(10, version=99) == []
+
+
+async def test_neubewertung_respektiert_zwischenzeitliche_aenderung_in_paperless(
+    tmp_path, monkeypatch
+):
+    sync, repo, client, _ = _setup(tmp_path, monkeypatch, [_doc(1, "txt")])
+    inv_id = _seed_eigener_wert(repo, client, 1, "ueberweisung")
+    calls = _fake_detect(monkeypatch, {"txt": _res("lastschrift")})
+    original = client.get_document
+
+    async def get_document(doc_id):
+        # Zwischen Listenabruf und Schreiben setzt jemand eine andere Zahlart.
+        client.docs[doc_id].custom_fields = [{"field": PAY_FIELD, "value": "o-kp"}]
+        return await original(doc_id)
+
+    monkeypatch.setattr(client, "get_document", get_document)
+    await sync.sync_once()
+    await sync.sync_once()
+
+    assert client.writes == [] and calls == ["txt"]
+    inv = repo.get_invoice(inv_id)
+    assert (inv.payment_method, inv.payment_source) == ("karte_paypal", "paperless")
+    assert repo.invoices_needing_redetection(10, version=paperless_sync.DETECTOR_VERSION) == []
+
+
+async def test_neubewertung_haelt_portionsgroesse_ein(tmp_path, monkeypatch):
+    docs = [_doc(i, f"t{i}") for i in (1, 2, 3)]
+    sync, repo, client, _ = _setup(tmp_path, monkeypatch, docs, PAYMENT_BACKFILL_BATCH="2")
+    for d in docs:
+        _seed_eigener_wert(repo, client, d.id, "ueberweisung")
+    calls = _fake_detect(monkeypatch, {f"t{i}": _res("lastschrift") for i in (1, 2, 3)})
+
+    await sync.sync_once()
+    assert len(calls) == 2
+    await sync.sync_once()
+    assert len(calls) == 3
+    assert {i.payment_method for i in repo.invoices_needing_redetection(
+        10, version=paperless_sync.DETECTOR_VERSION)} == set()
+
+
+async def test_neubewertung_laesst_handgesetzte_faelligkeit_in_paperless_stehen(
+    tmp_path, monkeypatch
+):
+    sync, repo, client, _ = _setup(tmp_path, monkeypatch, [_doc(1, "txt")])
+    inv_id = _seed_eigener_wert(
+        repo, client, 1, "ueberweisung", datetime.date(2026, 12, 20)
+    )
+    # Ein Mensch ändert nur die Fälligkeit, die Zahlart bleibt.
+    client.docs[1].custom_fields = [
+        {"field": PAY_FIELD, "value": "o-ue"}, {"field": DUE_FIELD, "value": "2026-12-31"},
+    ]
+    calls = _fake_detect(monkeypatch, {"txt": _res("lastschrift", datetime.date(2026, 12, 20))})
+
+    await sync.sync_once()
+
+    assert calls == [] and client.writes == []
+    inv = repo.get_invoice(inv_id)
+    assert (inv.payment_method, inv.payment_source) == ("ueberweisung", "paperless")
+    assert inv.due_date == datetime.date(2026, 12, 31)
+
+
+async def test_eigener_push_loest_kein_umschalten_auf_paperless_aus(tmp_path, monkeypatch):
+    sync, repo, client, _ = _setup(tmp_path, monkeypatch, [_doc(1, "txt")])
+    _fake_detect(monkeypatch, {"txt": _res("lastschrift", datetime.date(2026, 12, 20))})
+
+    await sync.sync_once()
+    await sync.sync_once()
+
+    inv = repo.get_invoice_by_paperless(1)
+    assert (inv.payment_source, inv.due_date) == ("text", datetime.date(2026, 12, 20))
+    assert len(client.writes) == 1
+
+
+async def test_neubewertung_ersetzt_einvoice_wert_nicht_durch_textvermutung(
+    tmp_path, monkeypatch
+):
+    sync, repo, client, _ = _setup(tmp_path, monkeypatch, [_doc(1, "txt")])
+    inv_id = _seed_eigener_wert(repo, client, 1, "lastschrift", source="einvoice")
+    # XML-Abruf gescheitert: detect liefert nur noch die Textvermutung.
+    _fake_detect(monkeypatch, {"txt": _res("ueberweisung", source="text")})
+
+    await sync.sync_once()
+
+    assert client.writes == []
+    inv = repo.get_invoice(inv_id)
+    assert (inv.payment_method, inv.payment_source) == ("lastschrift", "einvoice")
+    assert inv.payment_detector_version is None
+    assert inv_id in sync._payment_failed
