@@ -818,6 +818,11 @@ class PaperlessSync:
                         doc.id,
                     )
                     return False
+                if not store and key == method:
+                    # Nachtrag eines lokalen Werts: Steht dort schon genau dieser Wert (etwa
+                    # von Lector im selben Lauf geschrieben, die Dokumentliste war veraltet),
+                    # bleibt Herkunft und Regelstand lokal unverändert.
+                    return True
                 fresh_due = self._due_of(fresh, ids)
                 self.repo.set_payment_info(
                     inv.id,

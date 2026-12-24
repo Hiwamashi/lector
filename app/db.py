@@ -305,9 +305,28 @@ _POST_MIGRATION_INDEXES = (
 )
 
 
+def _repair_data(conn: sqlite3.Connection) -> None:
+    """Einmalige Datenreparaturen, versioniert über PRAGMA user_version (läuft je DB genau einmal).
+
+    Version 1: Das Paperless-Feld "Zahlart" entstand erst mit dem Change zahlart-erkennen und
+    wurde von Lector selbst angelegt; außer Lector hat dort niemand Werte gesetzt. Ein Fehler im
+    Nachtrag markierte Lectors eigene, nach Paperless geschriebene Werte als "paperless". Sie
+    gelten wieder als erkannt (text) und ohne Regelstand, damit die Neubewertung sie prüft
+    (sie schreibt nur, wenn der Paperless-Wert noch dem lokalen entspricht).
+    """
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version < 1:
+        conn.execute(
+            "UPDATE paperless_invoices SET payment_source = 'text', "
+            "payment_detector_version = NULL WHERE payment_source = 'paperless'"
+        )
+        conn.execute("PRAGMA user_version = 1")
+
+
 def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     _migrate(conn)
+    _repair_data(conn)
     for statement in _POST_MIGRATION_INDEXES:
         conn.execute(statement)
     # Den bisherigen Suchlauf der Korrespondenten übernehmen (nur, wenn es noch keinen gibt).

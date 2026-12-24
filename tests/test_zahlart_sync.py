@@ -169,6 +169,36 @@ def test_migration_ergaenzt_spalten_in_bestehender_db(tmp_path):
     assert row["payment_detector_version"] is None
 
 
+def test_datenreparatur_paperless_zu_text_genau_einmal(tmp_path):
+    path = tmp_path / "rep.db"
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    init_db(conn)
+    conn.execute("PRAGMA user_version = 0")  # Stand vor der Reparatur
+    conn.execute(
+        "INSERT INTO paperless_invoices (paperless_id, payment_method, payment_source, "
+        "payment_detector_version) VALUES (1, 'ueberweisung', 'paperless', 1), "
+        "(2, 'bezahlt', 'manual', NULL), (3, 'lastschrift', 'einvoice', 2)"
+    )
+    conn.commit()
+
+    init_db(conn)
+    rows = {
+        r["paperless_id"]: (r["payment_source"], r["payment_detector_version"])
+        for r in conn.execute("SELECT * FROM paperless_invoices")
+    }
+    assert rows == {1: ("text", None), 2: ("manual", None), 3: ("einvoice", 2)}
+
+    # Ein danach in Paperless von Hand gesetzter Wert bleibt beim nächsten Start stehen.
+    conn.execute(
+        "UPDATE paperless_invoices SET payment_source = 'paperless' WHERE paperless_id = 1"
+    )
+    conn.commit()
+    init_db(conn)
+    src = conn.execute("SELECT payment_source FROM paperless_invoices WHERE paperless_id = 1")
+    assert src.fetchone()[0] == "paperless"
+
+
 def test_repository_zahlart_lesen_schreiben(tmp_path):
     repo = Repository(tmp_path / "r.db")
     inv_id = repo.upsert_invoice(paperless_id=1, title="R", correspondent=None)
@@ -832,3 +862,45 @@ async def test_neubewertung_ersetzt_einvoice_wert_nicht_durch_textvermutung(
     assert (inv.payment_method, inv.payment_source) == ("lastschrift", "einvoice")
     assert inv.payment_detector_version is None
     assert inv_id in sync._payment_failed
+
+
+class _StaleListPaperless(FakePaperless):
+    """Wie echtes Paperless: die Liste liefert Momentaufnahmen, get_document den Live-Stand."""
+
+    async def list_documents(self, *, document_type_id=None, tag_ids=None):
+        import copy
+
+        return [copy.deepcopy(d) for d in await super().list_documents(
+            document_type_id=document_type_id, tag_ids=tag_ids
+        )]
+
+
+async def test_mehrere_laeufe_behalten_herkunft_text_bei_veralteter_dokumentliste(
+    tmp_path, monkeypatch
+):
+    docs = [_doc(1, "a"), _doc(2, "b"), _doc(3, "c")]
+    sync, repo, _, _ = _setup(tmp_path, monkeypatch, docs)
+    client = _StaleListPaperless(docs)
+
+    @asynccontextmanager
+    async def fake_paperless():
+        yield client
+
+    monkeypatch.setattr(sync, "_paperless", fake_paperless)
+    # Dokument 1 und 2 sind Altbestand (Nachlauf), Dokument 3 kommt neu in _sync_invoices.
+    for d in docs[:2]:
+        repo.upsert_invoice(paperless_id=d.id, title=d.title, correspondent=None)
+    _fake_detect(monkeypatch, {
+        "a": _res("unbekannt"),
+        "b": _res("ueberweisung", datetime.date(2026, 6, 13)),
+        "c": _res("lastschrift"),
+    })
+
+    for _ in range(3):
+        await sync.sync_once()
+
+    for pid in (1, 2, 3):
+        inv = repo.get_invoice_by_paperless(pid)
+        assert inv.payment_source == "text", pid
+        assert inv.payment_detector_version == paperless_sync.DETECTOR_VERSION
+    assert len(client.writes) == 3
