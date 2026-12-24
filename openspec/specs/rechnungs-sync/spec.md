@@ -11,10 +11,10 @@ belasten.
 
 Beim regelmäßigen Abgleich MUSS der Dienst eine Rechnung nur dann in seiner Datenbank
 schreiben, wenn sie neu ist oder sich mindestens eine ihrer aus Paperless übernommenen Angaben
-geändert hat: Titel, Korrespondent, Rechnungsdatum, Empfänger oder Beleg-Vermerk. Eine
-unveränderte Rechnung DARF weder geschrieben werden noch ein Live-Signal an offene Ansichten
-auslösen. Angaben, die in Paperless nicht auflösbar sind (fehlendes Feld), gelten als
-unverändert.
+geändert hat: Titel, Korrespondent, Rechnungsdatum, Empfänger, Beleg-Vermerk, Zahlart oder
+Fälligkeitsdatum. Eine unveränderte Rechnung DARF weder geschrieben werden noch ein Live-Signal
+an offene Ansichten auslösen. Angaben, die in Paperless nicht auflösbar sind (fehlendes Feld),
+gelten als unverändert.
 
 #### Scenario: Nichts geändert
 
@@ -31,7 +31,14 @@ unverändert.
 #### Scenario: Neue Rechnung
 
 - **WHEN** in Paperless eine neue Rechnung hinzugekommen ist
-- **THEN** legt der nächste Lauf sie in Lector an, wie bisher mit Zahldaten-Auslese
+- **THEN** legt der nächste Lauf sie in Lector an, wie bisher mit Zahldaten-Auslese und
+  zusätzlich mit Erkennung von Zahlart und Fälligkeit
+
+#### Scenario: Zahlart in Paperless geändert
+
+- **WHEN** die Zahlart einer Rechnung in Paperless geändert wurde
+- **THEN** übernimmt der nächste Lauf den neuen Wert, und nur diese Rechnung erhält ein
+  Live-Signal
 
 ### Requirement: Rechnungen zeigen den Zeitpunkt der letzten Änderung
 
