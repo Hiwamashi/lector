@@ -38,12 +38,12 @@ Tests gezielt mit `uv run pytest -q -p no:cacheprovider <pfad>`, die ganze Suite
 
 ## 7. Abnahme (nach Merge und freigegebenem Rollout)
 
-- [ ] 7.1 Negativproben von außen: `/mcp` ohne Token 401, `/.well-known/oauth-protected-resource/mcp` 404 ohne Umleitung, `/invoices` mit Agenten-Token ohne Sitzung leitet zur Anmeldung, Rate-Limit liefert 429
+- [ ] 7.1 (teilweise, 2026-12-28: alles außer `/invoices` mit echtem Agenten-Token bestanden; Rest in `prd/PROGRESS.md`) Negativproben von außen: `/mcp` ohne Token 401, `/.well-known/oauth-protected-resource/mcp` 404 ohne Umleitung, `/invoices` mit Agenten-Token ohne Sitzung leitet zur Anmeldung, Rate-Limit liefert 429
 - [ ] 7.2 Token der Stufe 0 anlegen und in Paperclip verbinden: Paperclip bietet „Key or token“ an, liest die Werkzeuge ein und stuft sie wie gekennzeichnet ein; `list_invoices` liefert Daten. Festhalten, ob Paperclip `Bearer ` voranstellt
 - [ ] 7.3 Token der Stufe 1 für Frieda: eine Testrechnung als überwiesen markieren und zurücknehmen, Einträge mit `agent:<name>` prüfen; ein Testtoken widerrufen und prüfen, dass die nächste Anfrage 401 ergibt
 
 ## Workflow follow-up
 
 - `zahlart-erkennen` vor diesem Change umsetzen (Werkzeug `set_payment_method`, Filter „zu überweisen“).
-- Danach `/opsx:archive agenten-mcp-zugang`.
+- Archiviert am 2026-12-28 vor der Abnahme (Entscheidung des Nutzers, Paperclip noch nicht bereit); 7.1 bis 7.3 werden in `prd/PROGRESS.md` weitergeführt.
 - Dem Plattform-Agenten melden, dass Frieda über `https://lector.nerd-wg.eu/mcp` angebunden werden kann; in `kit-paperclip` Verbindung und Agent nachziehen.
