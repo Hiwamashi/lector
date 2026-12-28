@@ -89,6 +89,7 @@ nicht nur die von Lector verarbeiteten. Eine Freigabe pro Dokument gibt es nicht
 - UI-Stack: serverseitige Jinja2-Templates, offline-CSS, Vanilla-JS — **kein**
   Node-Buildchain, keine CDN-Abhängigkeiten zur Laufzeit.
 - Oberflächensprache Deutsch.
+- Agentenzugang (optional, `FEATURE_AGENT_MCP`): Ein MCP-Endpunkt `/mcp` für KI-Agenten (Paperclip) mit Zugangs-Tokens in drei Stufen (lesen, pflegen, exportieren). Die Werkzeuge nutzen dieselbe Logik wie die Oberfläche. Dokumentinhalt bleibt beim Begleitdienst `paperless-mcp`. Hochladen, Papierkorb, Stammdaten zusammenführen und Freigaben bleiben Menschen vorbehalten.
 - Explizit ausgeschlossen: automatische Klassifizierung im Sinn von Dokumenttyp, Tags und
   Korrespondent (bleibt bei Paperless; Bearbeiten von Hand ist mit `metadaten-pflege` umgesetzt, ohne automatische Zuordnung) und
   eigenes Scannen.

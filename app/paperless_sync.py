@@ -1245,6 +1245,44 @@ class PaperlessSync:
         if last is None or last["message"] != message:
             self.repo.add_invoice_event(invoice_id, event_type, message)
 
+    def queue_for_export(
+        self, invoice_id: int, actor: str | None = None
+    ) -> tuple[str, str]:
+        """Merkt eine Rechnung für den SevDesk-Export vor (ohne zu exportieren), mit denselben
+        Regeln wie der Tag-Weg: aus ``none`` wird ``queued``, eine harte Sperre verhindert
+        das Vormerken, ein Rückfragegrund (z. B. mögliche Dublette) ergibt ``review``.
+
+        Rückgabe ``(Ergebnis, Text)`` mit Ergebnis ``queued``, ``review``, ``blocked``,
+        ``unchanged`` (Status war schon ein anderer) oder ``unknown`` (Rechnung fehlt).
+        ``actor`` nennt den Auslöser im Ereignis.
+        """
+        inv = self.repo.get_invoice(invoice_id)
+        if inv is None:
+            return "unknown", "Rechnung nicht gefunden"
+        suffix = f" ({actor})" if actor else ""
+        if inv.sevdesk_status != SevdeskStatus.NONE:
+            return "unchanged", f"Status ist bereits ‚{inv.sevdesk_status.value}‘"
+        blockers = self._blockers_for(inv)
+        if blockers.hard:
+            self._add_event_once(
+                invoice_id,
+                InvoiceEventType.SEVDESK_REVIEW,
+                f"nicht vorgemerkt: {blockers.hard}{suffix}",
+            )
+            return "blocked", blockers.hard
+        if blockers.reasons:
+            reason = "; ".join(blockers.reasons)
+            if self.repo.set_review(invoice_id, reason):
+                self.repo.add_invoice_event(
+                    invoice_id, InvoiceEventType.SEVDESK_REVIEW, reason + suffix
+                )
+            return "review", reason
+        self.repo.set_sevdesk_status(invoice_id, SevdeskStatus.QUEUED)
+        self.repo.add_invoice_event(
+            invoice_id, InvoiceEventType.SEVDESK_QUEUED, f"durch {actor}" if actor else None
+        )
+        return "queued", "vorgemerkt"
+
     def dismiss_invoice(self, invoice_id: int) -> bool:
         """Verwirft einen Prüffall (Status ``dismissed``, Ereignis) für die Oberfläche.
 
@@ -1523,7 +1561,9 @@ class PaperlessSync:
             except Exception:
                 log.exception("Rückschrieb der GiroCode-Daten fehlgeschlagen")
 
-    async def export_invoice(self, invoice_id: int, confirmed: bool = False) -> ExportOutcome:
+    async def export_invoice(
+        self, invoice_id: int, confirmed: bool = False, actor: str | None = None
+    ) -> ExportOutcome:
         """Exportiert eine Rechnung nach SevDesk und meldet das Ergebnis als ``ExportOutcome``.
 
         Ablauf: Rechnung und aktuelle Treffer laden, ``export_blockers`` auswerten.
@@ -1531,6 +1571,9 @@ class PaperlessSync:
           ``none``/``queued``/``review``);
         - Rückfragegründe ohne ``confirmed`` → ``needs_confirmation``, nichts exportiert;
         - sonst Claim und Export wie bisher (``failed`` retrybar, ``uncertain`` nicht).
+
+        ``actor`` (z. B. ``agent:<name>``) nennt den Auslöser im Ereignis des erfolgreichen
+        Exports; ohne Angabe bleibt der Text unverändert.
         """
         inv = self.repo.get_invoice(invoice_id)
         if inv is None:
@@ -1626,7 +1669,9 @@ class PaperlessSync:
             invoice_id, SevdeskStatus.EXPORTED, voucher_id=result.voucher_id
         )
         self.repo.add_invoice_event(
-            invoice_id, InvoiceEventType.SEVDESK_EXPORTED, f"Beleg {result.voucher_id}"
+            invoice_id,
+            InvoiceEventType.SEVDESK_EXPORTED,
+            f"Beleg {result.voucher_id}" + (f" ({actor})" if actor else ""),
         )
         # Den neuen Beleg sofort in den Abzug übernehmen, damit der sichere Treffer ohne
         # Warten auf den nächsten Abruf da ist. Scheitert das, ist der Export trotzdem
@@ -1714,13 +1759,18 @@ class PaperlessSync:
             invoice_id, InvoiceEventType.SEVDESK_FAILED, f"mehrdeutig: {str(exc)[:180]}"
         )
 
-    async def set_paid(self, invoice_id: int, paid: bool) -> None:
+    async def set_paid(self, invoice_id: int, paid: bool, actor: str | None = None) -> None:
+        """Markiert als überwiesen oder hebt es auf; ``actor`` nennt den Auslöser (Agent) im
+        Ereignis und in der Paperless-Notiz, ohne Angabe bleibt alles wie bisher."""
         inv = self.repo.get_invoice(invoice_id)
         if inv is None:
             return
+        suffix = f" ({actor})" if actor else ""
         self.repo.set_paid(invoice_id, paid)
         self.repo.add_invoice_event(
-            invoice_id, InvoiceEventType.MARKED_PAID, "überwiesen" if paid else "zurückgesetzt"
+            invoice_id,
+            InvoiceEventType.MARKED_PAID,
+            ("überwiesen" if paid else "zurückgesetzt") + suffix,
         )
         if self.enabled:
             try:
@@ -1734,7 +1784,12 @@ class PaperlessSync:
                         await client.add_tags(inv.paperless_id, [ids["tag_paid"]])
                     await client.add_note(
                         inv.paperless_id,
-                        "Als überwiesen markiert (Lector)" if paid else "Überweisung zurückgesetzt",
+                        (
+                            "Als überwiesen markiert (Lector)"
+                            if paid
+                            else "Überweisung zurückgesetzt"
+                        )
+                        + suffix,
                     )
             except Exception:
                 log.exception("Rückschrieb 'überwiesen' fehlgeschlagen")

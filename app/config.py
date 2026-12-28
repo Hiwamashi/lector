@@ -181,6 +181,13 @@ class Settings(BaseSettings):
         default=_DEFAULT_LLM_MODEL, alias="CORRESPONDENT_LLM_MODEL"
     )
 
+    # ---- Agenten-Zugang über MCP (Change agenten-mcp-zugang, D7/D9) ----
+    # Schaltet den Endpunkt /mcp und die Seite „Agenten-Zugänge“ frei. Aus = /mcp antwortet 404.
+    feature_agent_mcp: bool = Field(default=False, alias="FEATURE_AGENT_MCP")
+    # Rate-Limit je Client-Adresse (Token-Bucket): Anfragen je Minute und Burst.
+    agent_mcp_rate_per_minute: int = Field(default=60, ge=1, alias="AGENT_MCP_RATE_PER_MINUTE")
+    agent_mcp_rate_burst: int = Field(default=20, ge=1, alias="AGENT_MCP_RATE_BURST")
+
     # ---- Zugang zur Oberfläche ----
     # none = offen (LAN-Betrieb wie bisher), oidc = Anmeldung über die Plattform (OpenID
     # Connect). Den früheren Modus `paperless` gibt es nicht mehr (Startabbruch mit Abhilfe).

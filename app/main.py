@@ -13,7 +13,7 @@ import logging
 import re
 import tempfile
 from collections.abc import Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from html import escape as html_escape
@@ -87,6 +87,8 @@ from .masterdata_merge import (
     MergeError,
     superuser_message,
 )
+from .mcp.server import create_runtime as create_mcp_runtime
+from .mcp.server import mcp_routes
 from .models import (
     ContextSource,
     DocStatus,
@@ -126,6 +128,7 @@ from .recovery import resolve_stale_processing
 from .repository import Repository
 from .sevdesk_export_checks import ExportStatus
 from .sevdesk_matching import MatchState
+from .web_agents import router as agents_router
 from .worker import Worker
 from .zahlart import PAYMENT_LABELS, PAYMENT_METHODS
 from .zeit import ortszeit
@@ -508,6 +511,15 @@ def _archive_enabled(request: Request) -> bool:
 templates.env.globals["archive_enabled"] = _archive_enabled
 
 
+def _agents_enabled(request: Request) -> bool:
+    """Ob die Navigation „Agenten“ zeigt: nur mit `FEATURE_AGENT_MCP`."""
+    settings = getattr(request.app.state, "settings", None)
+    return bool(settings and settings.feature_agent_mcp)
+
+
+templates.env.globals["agents_enabled"] = _agents_enabled
+
+
 def _reject_startup(problems: list[str]) -> None:
     """Bricht den Start ab: protokolliert alle Beanstandungen zuerst als zusammenhängenden
     Block über `log.error`, wirft danach die Ausnahme. Trüge nur die Ausnahme die Meldung,
@@ -617,9 +629,14 @@ async def lifespan(app: FastAPI):
     app.state.correspondent_merge = MasterdataMergeService.from_sync(sync)
     app.state.paperless_link = linker
     app.state.worker = worker
+    # MCP-Zugang für Agenten (agenten-mcp-zugang): ohne Schalter keine Laufzeit, /mcp → 404.
+    app.state.mcp = create_mcp_runtime(settings) if settings.feature_agent_mcp else None
     await worker.start()
     try:
-        yield
+        async with AsyncExitStack() as stack:
+            if app.state.mcp is not None:
+                await stack.enter_async_context(app.state.mcp.manager.run())
+            yield
     finally:
         await worker.stop()
         # Ein laufender Empfänger-Batch muss VOR repo.close() enden — sonst könnte der
@@ -643,6 +660,8 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(api_router)
 app.include_router(api_paperless_router)
 app.include_router(api_invoices_router)
+app.include_router(agents_router)  # Seite /agenten (agenten-mcp-zugang D8); 404 ohne Schalter
+app.router.routes.extend(mcp_routes())
 app.add_exception_handler(ApiError, api_error_handler)
 app.add_exception_handler(RequestValidationError, api_validation_handler)
 app.add_exception_handler(Exception, api_internal_error_handler)

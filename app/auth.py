@@ -19,6 +19,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .mcp.tokens import TOKEN_PREFIX as AGENT_TOKEN_PREFIX
 from .repository import WEB_SESSION_ABSOLUTE, WEB_SESSION_IDLE, WEB_SESSION_TS_FORMAT
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -67,6 +68,14 @@ _OPEN_PATHS = {
     API_LOGIN_EXCHANGE_PATH,
 }
 _OPEN_PREFIXES = ("/static/",)
+# Agenten-Zugang (agenten-mcp-zugang D3): `/mcp` (exakt) und die OAuth-Erkennungspfade
+# (mit Anhang) laufen ohne Sitzung durch die Middleware. Die Token-Prüfung macht die Hülle
+# vor dem Transport (app/mcp/auth.py), die Erkennungspfade beantwortet eine Route mit 404.
+_MCP_PATH = "/mcp"
+_MCP_PREFIXES = (
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-authorization-server",
+)
 # Anmeldemodi (`AUTH_MODE`), in denen die Zugangsprüfung greift; `none` ist durchlässig.
 AUTH_MODES = ("oidc",)
 
@@ -195,7 +204,8 @@ def load_app_session(token: str, secret: str, repo: Any) -> dict[str, Any]:
     Tage absolut, `touch` höchstens einmal pro Minute). Ein anderes Geheimnis, ein anderes
     Salt (z. B. ein Cookie-Wert) oder ein veränderter Wert ergibt eine Anfrage ohne Sitzung.
     """
-    if not token or repo is None:
+    # Agenten-Tokens (lec_mcp_…) sind nie ein Zugangsschlüssel der App.
+    if not token or repo is None or token.startswith(AGENT_TOKEN_PREFIX):
         return {}
     try:
         sid = (
@@ -261,6 +271,13 @@ class AuthMiddleware:
         path = scope["path"]
         method = scope["method"]
         repo = getattr(scope["app"].state, "repo", None)
+
+        # Agenten-Zugang: ohne Sitzung, ohne Herkunftsprüfung, ohne Cookie. Das Token prüft die
+        # Hülle des Endpunkts; ein App-Schlüssel oder Cookie gilt dort nicht (D3).
+        if path == _MCP_PATH or path.startswith(_MCP_PREFIXES):
+            scope["session"] = {}
+            await self.app(scope, receive, send)
+            return
 
         # Weiche für den Zugangsschlüssel (ios-app D3): Die Sitzung kommt allein aus dem
         # Schlüssel, ein Cookie bleibt unbeachtet (auch bei ungültigem Schlüssel, kein

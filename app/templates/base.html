@@ -19,6 +19,7 @@
       {% if archive_enabled(request) %}<a href="/archiv">Archiv</a>{% endif %}
       <a href="/invoices">Rechnungen</a>
       <a href="/empfaenger">Empfänger</a>
+      {% if agents_enabled(request) %}<a href="/agenten">Agenten</a>{% endif %}
     </nav>
     {% endblock %}
     <span class="brand-sub">OCR-Veredelung für Paperless</span>

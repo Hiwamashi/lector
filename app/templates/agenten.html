@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Agenten-Zugänge — Lector{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ static_url('agenten.css') }}" />{% endblock %}
+{% block scripts %}<script src="{{ static_url('agenten.js') }}" defer></script>{% endblock %}
+{% macro confirm_text_create(gueltigkeit) -%}
+{%- if gueltigkeit == "unbegrenzt" -%}
+Dieses Token läuft nie ab und bleibt gültig, bis es widerrufen wird. Zugang jetzt anlegen?
+{%- else -%}
+Zugang jetzt anlegen? Der Wert wird danach genau einmal angezeigt.
+{%- endif -%}
+{%- endmacro %}
+{% block content %}
+<div class="page-head">
+  <h1>Agenten-Zugänge</h1>
+</div>
+<p class="muted">Mit einem Zugang greift ein KI-Agent über den MCP-Endpunkt <code>/mcp</code> auf Lector zu.
+  Die Stufe bestimmt, was er darf. Aufrufe ab Stufe 1 (Pflegen, Exportieren) stehen unten im Protokoll; reine Lesezugriffe nicht.</p>
+
+{% if error %}
+<div class="notice notice--blocked" id="agenten-fehler" role="alert">
+  <p class="notice-text">{{ error }}</p>
+</div>
+{% endif %}
+
+{% if rueckfrage == "anlegen" %}
+<div class="notice notice--info" id="agenten-rueckfrage">
+  <p class="notice-text">{{ confirm_text_create(form.gueltigkeit) }}</p>
+  <p class="notice-text">Name „{{ form.name|one_line }}“, Stufe {{ form.stufe }} ({{ tier_labels[form.stufe|int] }}),
+    Gültigkeit {{ "unbegrenzt" if form.gueltigkeit == "unbegrenzt" else form.gueltigkeit ~ " Tage" }}.</p>
+  <form class="notice-actions" method="post" action="/agenten/anlegen">
+    <input type="hidden" name="name" value="{{ form.name }}" />
+    <input type="hidden" name="stufe" value="{{ form.stufe }}" />
+    <input type="hidden" name="gueltigkeit" value="{{ form.gueltigkeit }}" />
+    <input type="hidden" name="bestaetigt" value="1" />
+    <button type="submit">Zugang anlegen</button>
+    <a class="link" href="/agenten">Abbrechen</a>
+  </form>
+</div>
+{% elif rueckfrage == "widerrufen" %}
+<div class="notice notice--blocked" id="agenten-rueckfrage">
+  <p class="notice-text">Den Zugang „{{ rueckfrage_token.name|one_line }}“ widerrufen? Er wirkt sofort und
+    lässt sich nicht wieder einschalten.</p>
+  <form class="notice-actions" method="post" action="/agenten/{{ rueckfrage_token.id }}/widerrufen">
+    <input type="hidden" name="bestaetigt" value="1" />
+    <button type="submit" class="button--danger">Widerrufen</button>
+    <a class="link" href="/agenten">Abbrechen</a>
+  </form>
+</div>
+{% endif %}
+
+<h2>Zugänge</h2>
+{% if tokens %}
+<div class="table-scroll">
+<table class="history agenten-liste" id="agenten-liste">
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Stufe</th>
+      <th class="col-praefix">Präfix</th>
+      <th>Läuft ab</th>
+      <th class="col-zuletzt">Zuletzt genutzt</th>
+      <th>Status</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for t in tokens %}
+    <tr>
+      <td class="filename">{{ t.name|one_line }}</td>
+      <td>{{ t.tier }} · {{ t.tier_label }}</td>
+      <td class="col-praefix"><code>lec_mcp_{{ t.prefix }}…</code></td>
+      <td>{% if t.expires_at %}{{ t.expires_at|fmt_date }}{% else %}läuft nicht ab{% endif %}</td>
+      <td class="col-zuletzt">{% if t.last_used_at %}{{ t.last_used_at|fmt_dt }}{% else %}noch nie{% endif %}</td>
+      <td><span class="badge agenten-status agenten-status--{{ t.status }}">{{ t.status }}</span></td>
+      <td>
+        {% if t.status != "widerrufen" %}
+        <form method="post" action="/agenten/{{ t.id }}/widerrufen"
+              data-confirm="Den Zugang „{{ t.name|one_line }}“ widerrufen? Er wirkt sofort und lässt sich nicht wieder einschalten.">
+          <button type="submit" class="link-button link-button--danger">Widerrufen</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted" id="agenten-leer">Noch kein Zugang angelegt.</p>
+{% endif %}
+
+<h2>Neuen Zugang anlegen</h2>
+<form class="edit-form agenten-form" id="agenten-anlegen" method="post" action="/agenten/anlegen"
+      data-confirm="{{ confirm_text_create(form.gueltigkeit) }}"
+      data-confirm-default="{{ confirm_text_create('90') }}"
+      data-confirm-unlimited="{{ confirm_text_create('unbegrenzt') }}">
+  <div class="field">
+    <label for="agent-name">Name</label>
+    <input type="text" id="agent-name" name="name" value="{{ form.name }}" maxlength="{{ name_max_len }}" required
+           placeholder="z. B. Paperclip Buchhaltung" {% if error %}aria-invalid="true"{% endif %} />
+  </div>
+  <fieldset class="field">
+    <legend>Stufe</legend>
+    {% for n in (0, 1, 2) %}
+    <label class="agenten-option">
+      <input type="radio" name="stufe" value="{{ n }}" {% if form.stufe == n|string %}checked{% endif %} />
+      <span><strong>{{ n }} · {{ tier_labels[n] }}</strong> — {{ tier_help[n].split(': ', 1)[1] }}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  <div class="field">
+    <label for="agent-gueltigkeit">Gültigkeit</label>
+    <select id="agent-gueltigkeit" name="gueltigkeit">
+      {% for key, _days, label in validity_choices %}
+      <option value="{{ key }}" {% if form.gueltigkeit == key %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <p class="muted">Vorgabe 90 Tage. „unbegrenzt“ nur, wenn es sich nicht anders einrichten lässt.</p>
+  </div>
+  <div><button type="submit" data-busy-text="Wird angelegt …">Zugang anlegen</button></div>
+</form>
+
+<h2>Letzte Aufrufe</h2>
+{% if calls %}
+<div class="table-scroll">
+<table class="history agenten-aufrufe" id="agenten-aufrufe">
+  <thead>
+    <tr><th>Zeit</th><th>Zugang</th><th>Werkzeug</th><th class="col-ziel">Ziel</th><th>Ergebnis</th></tr>
+  </thead>
+  <tbody>
+    {% for c in calls %}
+    <tr>
+      <td>{{ c.created_at|fmt_dt }}</td>
+      <td>{{ c.token_name|one_line }}</td>
+      <td><code>{{ c.tool }}</code></td>
+      <td class="col-ziel">{{ (c.target or "—")|one_line }}</td>
+      <td>{{ c.outcome }}{% if c.message %} <span class="muted">{{ c.message|one_line }}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted">Die letzten {{ calls|length }} Aufrufe, neueste zuerst.</p>
+{% else %}
+<p class="muted" id="agenten-aufrufe-leer">Noch keine Aufrufe.</p>
+{% endif %}
+{% endblock %}

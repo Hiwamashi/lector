@@ -240,6 +240,11 @@ def _base_fields(row: InvoiceRow, with_sevdesk: bool) -> dict:
     }
 
 
+def build_invoice_out(row: InvoiceRow, *, with_sevdesk: bool) -> InvoiceOut:
+    """Listenzeile ohne `Request` (auch für die MCP-Werkzeuge)."""
+    return InvoiceOut(**_base_fields(row, with_sevdesk))
+
+
 def _epc(inv: PaperlessInvoice) -> str | None:
     """EPC-Text nur bei gültiger IBAN, Empfängername, Betrag 0,01 bis 999 999 999,99 und
     Währung EUR (Grenzen des EPC-Payloads); sonst `None`."""
@@ -282,10 +287,25 @@ def _candidate_out(c: SevdeskCandidate) -> CandidateOut:
 def _detail(request: Request, inv: PaperlessInvoice) -> InvoiceDetailOut:
     """Rechnungsdetail; Einstufung, Abgleich, Sperren und Kandidaten wie die Detailansicht
     des Webs (`build_rows`/`candidates_of`), nur bei aktivem SevDesk."""
-    repo = _repo(request)
-    settings = request.app.state.settings
-    with_sevdesk = feature_flags(request)["sevdesk"]
-    option = _sync(request).recipient_option_available(settings.sevdesk_context_label)
+    return build_invoice_detail(
+        _repo(request),
+        request.app.state.settings,
+        _sync(request),
+        inv,
+        with_sevdesk=feature_flags(request)["sevdesk"],
+    )
+
+
+def build_invoice_detail(
+    repo: Repository,
+    settings,
+    sync: PaperlessSync,
+    inv: PaperlessInvoice,
+    *,
+    with_sevdesk: bool,
+) -> InvoiceDetailOut:
+    """Detail ohne `Request` (auch für die MCP-Werkzeuge): dieselbe Berechnung wie die Route."""
+    option = sync.recipient_option_available(settings.sevdesk_context_label)
     row = build_rows(
         repo,
         [inv],

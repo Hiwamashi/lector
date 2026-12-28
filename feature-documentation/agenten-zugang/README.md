@@ -1,4 +1,4 @@
-# Agenten-Zugang: Paperless über MCP
+# Agenten-Zugang: Paperless und Lector über MCP
 
 KI-Agents (claude.ai, Claude Code, n8n) greifen über einen MCP-Server auf Paperless zu: suchen,
 lesen, Metadaten pflegen. Das ist **kein Lector-Code**, sondern ein Begleitdienst im
@@ -31,6 +31,22 @@ hochladen und keine Rechte oder Mail-Regeln verwalten.
 | [rechte.md](rechte.md) | Gruppe `agents`, Benutzer je Client, Rechtetabelle, Freigabe der Dokumente, Sperren eines Clients |
 | [mcp-dienst.md](mcp-dienst.md) | Begleitdienst `paperless-mcp`: Konfiguration, Platzhalter-Token, Pinning, Update-Prüfliste, Proxy, Fehlerbilder |
 | [clients.md](clients.md) | Anbindung von claude.ai (mit Tool-Sperren), Claude Code und n8n |
+| [lector-mcp.md](lector-mcp.md) | Lector-Endpunkt `/mcp` für Agenten (Stufen, Werkzeuge, Agenten-Tokens, Paperclip-Anbindung) |
+
+## Abgrenzung zu paperless-mcp und Lector-MCP
+
+Es gibt zwei getrennte MCP-Wege. Sie sind nicht austauschbar:
+
+| | paperless-mcp (diese Dateien) | Lector-MCP ([lector-mcp.md](lector-mcp.md)) |
+|---|---|---|
+| Dienst | Begleitdienst im Paperless-Compose | Endpunkt `/mcp` im Lector-Prozess |
+| Daten | Dokumente, Metadaten, Suche und Notizen in Paperless | Rechnungen, Zahldaten, sevDesk-Export, Belegabgleich, Empfänger und Archiv-Metadaten über Lector |
+| Dokumentinhalt | ja, über Paperless | nein, Lector liefert keinen Dokumenttext |
+| Grenze | Rechte der Gruppe `agents` in Paperless | Stufen und Tokens in Lector |
+| Token | je Client ein Paperless-Benutzer-Token | je Agent ein Lector-Token, auf `/agenten` angelegt |
+| Aktivierung | Compose-Dienst `paperless-mcp` | `FEATURE_AGENT_MCP` |
+
+Ein Agent, der beides braucht, hat zwei Verbindungen mit zwei Tokens. Ein Lector-Token öffnet keinen Paperless-Zugriff, und ein Paperless-Token wird am Lector-Endpunkt abgewiesen.
 
 ## Abgrenzung
 
