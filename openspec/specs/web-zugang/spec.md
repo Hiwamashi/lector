@@ -66,10 +66,12 @@ MÜSSEN ausschließlich:
 - die Anmeldeseite selbst und die Rückkehradresse der Plattform-Anmeldung
 - die Selbstauskunft der App-Schnittstelle sowie Beginn und Einlösung der vermittelten
   App-Anmeldung
+- der Agenten-Endpunkt `/mcp` und die OAuth-Erkennungspfade unter `/.well-known/`; dort gilt
+  statt der Sitzung die Token-Prüfung des Agentenzugangs bzw. die Antwort 404
 
 Eine Sitzung kann durch das Sitzungsmerkmal der Weboberfläche oder durch einen
-Zugangsschlüssel nachgewiesen werden. Eine automatisch erzeugte Schnittstellenbeschreibung
-DARF in keinem Modus abrufbar sein.
+Zugangsschlüssel nachgewiesen werden. Ein Agenten-Token weist keine Sitzung nach. Eine
+automatisch erzeugte Schnittstellenbeschreibung DARF in keinem Modus abrufbar sein.
 
 #### Scenario: Seitenaufruf ohne Sitzung
 
@@ -106,6 +108,16 @@ DARF in keinem Modus abrufbar sein.
 - **WHEN** die Pfade `/docs`, `/redoc` oder `/openapi.json` aufgerufen werden, gleich in
   welchem Modus und ob mit oder ohne Sitzung
 - **THEN** liefert der Dienst keine Schnittstellenbeschreibung aus
+
+#### Scenario: Agenten-Endpunkt ohne Sitzung
+
+- **WHEN** ein Agent `/mcp` ohne Sitzung, aber mit gültigem Agenten-Token aufruft
+- **THEN** leitet der Dienst nicht zur Anmeldung um und bearbeitet die Anfrage
+
+#### Scenario: Ähnlicher Pfad
+
+- **WHEN** jemand ohne Sitzung `/mcp-test` oder `/mcpx` aufruft
+- **THEN** gilt die Anmeldung wie für jeden anderen Pfad
 
 ### Requirement: Das Rücksprungziel bleibt innerhalb des Dienstes
 

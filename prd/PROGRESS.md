@@ -1351,9 +1351,9 @@ Hinweise:
 - **Abnahme 2026-12-24:** Nachlauf über den Bestand abgeschlossen (762 von 773 Rechnungen mit Zahlart), Neubewertung im letzten Lauf ohne Änderung. Stichprobe in Paperless korrekt (u. a. Microsoft 365 und Google Workspace Karte/PayPal, Media Markt bereits bezahlt, Kälte-Klima-Peters Überweisung, Fälligkeiten Starlink/Supabase erkannt). Felder „Zahlart“ und „Fällig am“ ohne eigene Objektrechte, sichtbar wie „Empfänger“. Filter „Zu überweisen“ geprüft (Sortierung nach Fälligkeit). Bereinigung auf Wunsch des Nutzers: 200 Rechnungen mit Fälligkeit vor dem 23.04.2026 (Beginn der N26-Daten) und 19 IT-Rechnungen mit passender N26-Buchung (Abgleich über den simplebanking-Zugang) als überwiesen markiert; danach 33 offene Rechnungen statt 178. Meldung an den Plattform-Agenten entfällt (Entscheidung des Nutzers).
 - **Bekannte Grenzen:** Slash-Daten werden als Tag/Monat gelesen; ein in Paperless gesetzter Wert, der genau dem erkannten entspricht, gilt als Lectors Wert; Karten-Abbuchungen in Fremdwährung (z. B. Supabase) passen betraglich nicht zur Rechnung.
 
-## Zusatz-Feature: Agenten-Zugang über Lector-MCP (agenten-mcp-zugang) — umgesetzt, Rollout und Abnahme ausstehend
+## Zusatz-Feature: Agenten-Zugang über Lector-MCP (agenten-mcp-zugang) — im Einsatz seit 2026-12-28, Abnahme mit Paperclip ausstehend
 
-Paperclip-Agenten (zuerst Frieda Fuchs, Finanzen) greifen über den MCP-Endpunkt `/mcp` auf Lector zu: Rechnungen lesen, Zahlart, Fälligkeit und Empfänger pflegen, Rechnungen vormerken und nach sevDesk exportieren. Drei Stufen, Tokens mit Gültigkeit, Seite `/agenten`, Aufrufprotokoll. Schalter `FEATURE_AGENT_MCP` (Standard aus). Change: `openspec/changes/agenten-mcp-zugang/`. Doku: `feature-documentation/agenten-zugang/lector-mcp.md`.
+Paperclip-Agenten (zuerst Frieda Fuchs, Finanzen) greifen über den MCP-Endpunkt `/mcp` auf Lector zu: Rechnungen lesen, Zahlart, Fälligkeit und Empfänger pflegen, Rechnungen vormerken und nach sevDesk exportieren. Drei Stufen, Tokens mit Gültigkeit, Seite `/agenten`, Aufrufprotokoll. Schalter `FEATURE_AGENT_MCP` (Standard aus, produktiv an). Change archiviert: `openspec/changes/archive/2026-12-28-agenten-mcp-zugang/`, Spezifikation `openspec/specs/lector-agenten-zugang/`. Doku: `feature-documentation/agenten-zugang/lector-mcp.md`.
 
 | Gruppe | Inhalt | Status |
 |---|---|---|
@@ -1363,9 +1363,12 @@ Paperclip-Agenten (zuerst Frieda Fuchs, Finanzen) greifen über den MCP-Endpunkt
 | 4 | Seite `/agenten`: Anlegen, einmalige Anzeige, Widerruf, letzte Aufrufe | ✅ (Sichtprüfung bei 1440 und 390 px, hell und dunkel; auf Handybreite als Karten) |
 | 5 | Doku: Endpunkt, Werkzeugkatalog, Paperclip-Anbindung, Nachzug in den Übersichten | ✅ |
 | 6 | Gesamtlauf: ganze Testsuite und ruff (6.1) | ✅ 1800 Tests grün, ruff sauber |
-| 7 | Abnahme nach Merge und Rollout: Negativproben von außen, Verbindung in Paperclip, Stufe-1-Probe, Widerruf | offen |
+| 7 | Abnahme nach Merge und Rollout | teilweise: Negativproben von außen am 2026-12-28 bestanden (`/mcp` ohne Token 401 mit `WWW-Authenticate: Bearer`, OAuth-Erkennungspfade 404, Rate-Limit 429 ab der 23. schnellen Anfrage, `/invoices` mit fremdem `lec_mcp_`-Token 401). Offen, sobald Paperclip bereit ist: `/invoices` mit echtem Agenten-Token, Verbindung in Paperclip mit Token der Stufe 0 (festhalten, ob Paperclip `Bearer` voranstellt), Stufe-1-Probe für Frieda, Widerruf eines Testzugangs |
 
 Hinweise:
 
 - Voraussetzung `zahlart-erkennen` ist eingesetzt und abgenommen (2026-12-24).
+- Rollout 2026-12-28: PR #63 (`ae6a021`), `FEATURE_AGENT_MCP: "true"` in der `docker-compose.yml` des Stacks auf dem NAS. Komodo hat das Image selbst ausgerollt; ein zusätzlicher Deploy von Hand scheiterte an einem Namenskonflikt, ohne Folgen.
+- Der Change ist vor der Abnahme archiviert (Entscheidung des Nutzers am 2026-12-28); die offenen Abnahmeschritte stehen nur noch hier.
+- Meldung an den Plattform-Agenten: erst, wenn Paperclip bereit ist und der Nutzer es will.
 - Betriebshinweise und offene Punkte (Verhalten von Paperclip beim Token-Präfix) stehen in `feature-documentation/agenten-zugang/lector-mcp.md`.
