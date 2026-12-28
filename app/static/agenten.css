@@ -1,0 +1,57 @@
+/* Seite „Agenten-Zugänge“ (Change agenten-mcp-zugang, D8). Nur Tokens aus app.css. */
+.agenten-liste code, .agenten-aufrufe code { font-size: 0.85em; }
+.agenten-status--aktiv { background: var(--green-bg); color: var(--green); }
+.agenten-status--abgelaufen { background: var(--amber-bg); color: var(--amber); }
+.agenten-status--widerrufen { background: var(--bg); color: var(--ink-soft); }
+.agenten-liste form { margin: 0; }
+.agenten-form select {
+  width: 100%; min-width: 0; box-sizing: border-box; padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+  color: var(--ink); font: inherit; font-size: 0.9rem;
+}
+.agenten-form .field .muted { margin: 0; }
+.agenten-option { display: flex; align-items: baseline; gap: 0.5rem; color: var(--ink); font-size: 0.9rem; }
+.agenten-form button[type="submit"], .agenten-token button, .notice-actions button {
+  padding: 0.5rem 0.9rem; border: 1px solid var(--accent); border-radius: 8px;
+  background: var(--accent); color: var(--on-accent); font-size: 0.9rem; cursor: pointer;
+}
+.agenten-form button[type="submit"]:hover, .agenten-token button:hover, .notice-actions button:hover {
+  background: var(--accent-strong);
+}
+.notice-actions .button--danger { background: var(--red-bg); color: var(--red); border-color: var(--red); }
+.agenten-token { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.agenten-token-wert {
+  flex: 1; min-width: 14rem; box-sizing: border-box; padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+  color: var(--ink); font-family: monospace; font-size: 0.85rem;
+}
+.agenten-daten { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; margin: 1rem 0; }
+.agenten-daten dt { color: var(--ink-soft); font-size: 0.85rem; }
+.agenten-daten dd { margin: 0; }
+/* Handybreite: beide Tabellen als Karten, ohne Präfix, „Zuletzt genutzt“ und Ziel. */
+@media (max-width: 720px) {
+  .history.agenten-liste thead, .history.agenten-aufrufe thead { display: none; }
+  .history.agenten-liste, .history.agenten-liste tbody,
+  .history.agenten-aufrufe, .history.agenten-aufrufe tbody { display: block; width: 100%; }
+  .history.agenten-liste tr, .history.agenten-aufrufe tr {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem;
+    padding: 0.65rem 0.8rem; border-bottom: 1px solid var(--border);
+  }
+  .history.agenten-liste tr:last-child, .history.agenten-aufrufe tr:last-child { border-bottom: 0; }
+  .history.agenten-liste td, .history.agenten-aufrufe td,
+  .history.agenten-aufrufe td:nth-child(3), .history.agenten-aufrufe td:nth-child(5) {
+    display: block; padding: 0; border: 0; min-width: 0; white-space: normal;
+  }
+  .history.agenten-liste td.col-praefix, .history.agenten-liste td.col-zuletzt,
+  .history.agenten-aufrufe td.col-ziel { display: none; }
+  .history.agenten-liste td.filename { flex-basis: 100%; font-weight: 600; overflow-wrap: anywhere; }
+  .history.agenten-liste td:last-child { margin-left: auto; }
+  .history.agenten-liste td:last-child:empty { display: none; }
+  .history.agenten-aufrufe td:nth-child(1) { flex-basis: 100%; color: var(--ink-soft); font-size: 0.85rem; }
+  .history.agenten-aufrufe td:nth-child(2) { font-weight: 600; }
+  .history.agenten-aufrufe td:nth-child(3) { overflow-wrap: anywhere; }
+  .history.agenten-aufrufe td:nth-child(5) { flex-basis: 100%; }
+}
+@media (max-width: 720px) {
+  .agenten-form button[type="submit"], .agenten-token button, .notice-actions button { min-height: 44px; }
+}

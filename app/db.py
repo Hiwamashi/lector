@@ -237,6 +237,41 @@ CREATE TABLE IF NOT EXISTS masterdata_candidate_runs (
     ai_status   TEXT,
     ai_error    TEXT
 );
+
+-- ----------------------------------------------------------------------------
+-- Agenten-Zugang über MCP (Change agenten-mcp-zugang, D4/D6). Gespeichert wird nur der
+-- SHA-256-Hash des Token-Werts (token_hash) und die ersten 8 Zeichen nach dem Präfix
+-- (token_prefix) zur Wiedererkennung. expires_at NULL = unbegrenzt gültig. Zeitstempel UTC im
+-- Format 'YYYY-MM-DD HH:MM:SS'. tier: 0 = lesen, 1 = ändern, 2 = einschneidend.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS agent_tokens (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT    NOT NULL,
+    tier          INTEGER NOT NULL CHECK (tier BETWEEN 0 AND 2),
+    token_hash    TEXT    NOT NULL UNIQUE,
+    token_prefix  TEXT    NOT NULL,
+    created_by    TEXT,
+    created_at    TEXT    NOT NULL,
+    expires_at    TEXT,
+    revoked_at    TEXT,
+    revoked_by    TEXT,
+    last_used_at  TEXT
+);
+
+-- Protokoll jedes ändernden oder einschneidenden Werkzeugaufrufs (auch abgelehnter).
+-- outcome: ok | abgelehnt | fehler.
+CREATE TABLE IF NOT EXISTS agent_calls (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_id    INTEGER NOT NULL REFERENCES agent_tokens(id),
+    actor       TEXT    NOT NULL,
+    tool        TEXT    NOT NULL,
+    target      TEXT,
+    outcome     TEXT    NOT NULL CHECK (outcome IN ('ok', 'abgelehnt', 'fehler')),
+    message     TEXT,
+    created_at  TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_calls_created ON agent_calls(created_at DESC, id DESC);
 """
 
 

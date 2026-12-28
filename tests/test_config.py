@@ -856,3 +856,29 @@ def test_validate_settings_korrespondenten_ki_ohne_angabe_ohne_schluessel_ist_gu
         tmp_path, FEATURE_CORRESPONDENT_LLM=False, ANTHROPIC_API_KEY=""
     )
     assert validate_settings(s) == []
+
+
+def test_agent_mcp_standardwerte():
+    s = Settings(_env_file=None)
+    assert s.feature_agent_mcp is False
+    assert s.agent_mcp_rate_per_minute == 60
+    assert s.agent_mcp_rate_burst == 20
+
+
+def test_agent_mcp_aus_env():
+    s = Settings(
+        _env_file=None,
+        FEATURE_AGENT_MCP="true",
+        AGENT_MCP_RATE_PER_MINUTE="30",
+        AGENT_MCP_RATE_BURST="5",
+    )
+    assert (s.feature_agent_mcp, s.agent_mcp_rate_per_minute, s.agent_mcp_rate_burst) == (
+        True, 30, 5,
+    )
+
+
+@pytest.mark.parametrize("name", ["AGENT_MCP_RATE_PER_MINUTE", "AGENT_MCP_RATE_BURST"])
+@pytest.mark.parametrize("wert", ["0", "-1"])
+def test_agent_mcp_rate_muss_mindestens_1_sein(name, wert):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **{name: wert})

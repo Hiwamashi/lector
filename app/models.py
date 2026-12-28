@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 
 
@@ -220,6 +220,47 @@ class SevdeskSyncState:
     last_success_at: datetime | None = None
     last_error: str | None = None
     last_error_at: datetime | None = None
+
+
+@dataclass
+class AgentToken:
+    """Zugangstoken eines Agenten (Tabelle `agent_tokens`); der Klartext wird nie gespeichert."""
+
+    id: int
+    name: str
+    tier: int
+    token_prefix: str
+    created_at: str
+    created_by: str | None = None
+    expires_at: str | None = None
+    revoked_at: str | None = None
+    revoked_by: str | None = None
+    last_used_at: str | None = None
+    token_hash: str = field(default="", repr=False)
+
+    def status(self, now: datetime | None = None) -> str:
+        """`widerrufen`, `abgelaufen` oder `aktiv` (UTC-Vergleich der Zeitstempel als Text)."""
+        if self.revoked_at is not None:
+            return "widerrufen"
+        if self.expires_at is not None:
+            current = (now or datetime.now(UTC)).astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
+            if self.expires_at <= current:
+                return "abgelaufen"
+        return "aktiv"
+
+
+@dataclass
+class AgentCall:
+    """Eintrag im Aufrufprotokoll (Tabelle `agent_calls`)."""
+
+    id: int
+    token_id: int
+    actor: str
+    tool: str
+    outcome: str
+    created_at: str
+    target: str | None = None
+    message: str | None = None
 
 
 @dataclass

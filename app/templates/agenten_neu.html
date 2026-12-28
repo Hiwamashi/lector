@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Zugang angelegt — Lector{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ static_url('agenten.css') }}" />{% endblock %}
+{% block scripts %}<script src="{{ static_url('agenten.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Zugang „{{ token_record.name|one_line }}“ angelegt</h1>
+  <a class="link" href="/agenten">← Zu den Agenten-Zugängen</a>
+</div>
+
+<div class="notice notice--success" id="token-hinweis" role="status">
+  <p class="notice-text"><strong>Jetzt kopieren.</strong> Dieser Wert wird nur dieses eine Mal angezeigt.
+    Lector speichert nur einen Hash davon und kann ihn nicht wieder anzeigen. Geht er verloren, lege einen
+    neuen Zugang an.</p>
+  <div class="agenten-token">
+    <input type="text" id="token-wert" class="agenten-token-wert" value="{{ plaintext }}" readonly
+           aria-label="Token-Wert" spellcheck="false" autocomplete="off" />
+    <button type="button" id="token-kopieren" data-copy-target="token-wert" hidden>Kopieren</button>
+    <span id="token-kopiert" class="muted" role="status" hidden>Kopiert.</span>
+  </div>
+</div>
+
+<dl class="agenten-daten">
+  <dt>Stufe</dt><dd>{{ token_record.tier_label }}</dd>
+  <dt>Präfix</dt><dd><code>lec_mcp_{{ token_record.prefix }}…</code></dd>
+  <dt>Läuft ab</dt>
+  <dd>{% if token_record.expires_at %}{{ token_record.expires_at|fmt_date }}{% else %}läuft nicht ab{% endif %}</dd>
+</dl>
+{% endblock %}

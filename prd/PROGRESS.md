@@ -1350,3 +1350,22 @@ Hinweise:
 - Befund nach PR #59: Der Nachtrag (`_push_local_payments`) übernahm im selben Lauf Lectors gerade geschriebene Werte als Herkunft `paperless` (veraltete Dokumentliste), die Neubewertung fand deshalb nichts. Behoben in `_push_payment`; einmalige Datenreparatur in `app/db.py` (`_repair_data`, `PRAGMA user_version` 1) setzt `paperless` auf `text` zurück, weil das Feld „Zahlart“ erst an diesem Tag von Lector angelegt wurde und nur Lector Werte gesetzt hatte. Ausgerollt am 2026-12-24 (PR #60).
 - **Abnahme 2026-12-24:** Nachlauf über den Bestand abgeschlossen (762 von 773 Rechnungen mit Zahlart), Neubewertung im letzten Lauf ohne Änderung. Stichprobe in Paperless korrekt (u. a. Microsoft 365 und Google Workspace Karte/PayPal, Media Markt bereits bezahlt, Kälte-Klima-Peters Überweisung, Fälligkeiten Starlink/Supabase erkannt). Felder „Zahlart“ und „Fällig am“ ohne eigene Objektrechte, sichtbar wie „Empfänger“. Filter „Zu überweisen“ geprüft (Sortierung nach Fälligkeit). Bereinigung auf Wunsch des Nutzers: 200 Rechnungen mit Fälligkeit vor dem 23.04.2026 (Beginn der N26-Daten) und 19 IT-Rechnungen mit passender N26-Buchung (Abgleich über den simplebanking-Zugang) als überwiesen markiert; danach 33 offene Rechnungen statt 178. Meldung an den Plattform-Agenten entfällt (Entscheidung des Nutzers).
 - **Bekannte Grenzen:** Slash-Daten werden als Tag/Monat gelesen; ein in Paperless gesetzter Wert, der genau dem erkannten entspricht, gilt als Lectors Wert; Karten-Abbuchungen in Fremdwährung (z. B. Supabase) passen betraglich nicht zur Rechnung.
+
+## Zusatz-Feature: Agenten-Zugang über Lector-MCP (agenten-mcp-zugang) — umgesetzt, Rollout und Abnahme ausstehend
+
+Paperclip-Agenten (zuerst Frieda Fuchs, Finanzen) greifen über den MCP-Endpunkt `/mcp` auf Lector zu: Rechnungen lesen, Zahlart, Fälligkeit und Empfänger pflegen, Rechnungen vormerken und nach sevDesk exportieren. Drei Stufen, Tokens mit Gültigkeit, Seite `/agenten`, Aufrufprotokoll. Schalter `FEATURE_AGENT_MCP` (Standard aus). Change: `openspec/changes/agenten-mcp-zugang/`. Doku: `feature-documentation/agenten-zugang/lector-mcp.md`.
+
+| Gruppe | Inhalt | Status |
+|---|---|---|
+| 1 | Grundlagen: Paket `mcp` gepinnt, Tabellen per Migration, Tokens, Einstellungen | ✅ |
+| 2 | Zugangsweg: Ausnahme in der Middleware, Token-Hülle, Rate-Limit | ✅ |
+| 3 | Werkzeuge der Stufen 0 bis 2 mit Tests | ✅ |
+| 4 | Seite `/agenten`: Anlegen, einmalige Anzeige, Widerruf, letzte Aufrufe | ✅ (Sichtprüfung bei 1440 und 390 px, hell und dunkel; auf Handybreite als Karten) |
+| 5 | Doku: Endpunkt, Werkzeugkatalog, Paperclip-Anbindung, Nachzug in den Übersichten | ✅ |
+| 6 | Gesamtlauf: ganze Testsuite und ruff (6.1) | ✅ 1800 Tests grün, ruff sauber |
+| 7 | Abnahme nach Merge und Rollout: Negativproben von außen, Verbindung in Paperclip, Stufe-1-Probe, Widerruf | offen |
+
+Hinweise:
+
+- Voraussetzung `zahlart-erkennen` ist eingesetzt und abgenommen (2026-12-24).
+- Betriebshinweise und offene Punkte (Verhalten von Paperclip beim Token-Präfix) stehen in `feature-documentation/agenten-zugang/lector-mcp.md`.

@@ -21,6 +21,8 @@ from pathlib import Path
 from .context_classification import same_label
 from .db import connect, init_db
 from .models import (
+    AgentCall,
+    AgentToken,
     CorrespondentHistory,
     DocStatus,
     DocType,
@@ -61,6 +63,26 @@ WEB_SESSION_TS_FORMAT = "%Y-%m-%d %H:%M:%S"
 def _ts(now: datetime | None = None) -> str:
     """UTC-Zeitstempel im Repository-Format; ``now`` macht die Uhr für Tests injizierbar."""
     return (now or datetime.now(UTC)).astimezone(UTC).strftime(WEB_SESSION_TS_FORMAT)
+
+
+class AgentTokenNameTakenError(Exception):
+    """Der Name gehört bereits einem aktiven Agenten-Token."""
+
+
+def _agent_token(row: sqlite3.Row) -> AgentToken:
+    return AgentToken(
+        id=row["id"],
+        name=row["name"],
+        tier=row["tier"],
+        token_prefix=row["token_prefix"],
+        created_at=row["created_at"],
+        created_by=row["created_by"],
+        expires_at=row["expires_at"],
+        revoked_at=row["revoked_at"],
+        revoked_by=row["revoked_by"],
+        last_used_at=row["last_used_at"],
+        token_hash=row["token_hash"],
+    )
 
 
 class DatabaseHealthState(StrEnum):
@@ -2147,3 +2169,138 @@ class Repository:
                 }
             )
         return result
+
+    # ---- Agenten-Zugang über MCP (Change agenten-mcp-zugang, D4/D6) -------
+    # Lösen bewusst keinen Notifier/SSE-Token aus: Tokens sind kein Zustand der Listenseiten.
+
+    def create_agent_token(
+        self,
+        *,
+        name: str,
+        tier: int,
+        token_hash: str,
+        token_prefix: str,
+        created_by: str | None,
+        expires_at: datetime | None = None,
+        now: datetime | None = None,
+    ) -> AgentToken:
+        """Legt ein Token an. Der Name muss unter aktiven (nicht widerrufenen, nicht abgelaufenen)
+        Tokens eindeutig sein; Prüfung und Einfügen laufen in einer Transaktion mit
+        `BEGIN IMMEDIATE`. Wirft `AgentTokenNameTakenError`."""
+        stamp = _ts(now)
+        expires = None if expires_at is None else _ts(expires_at)
+        with self._lock:
+            self._conn.commit()  # keine offene implizite Transaktion vor BEGIN IMMEDIATE
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                taken = self._conn.execute(
+                    "SELECT 1 FROM agent_tokens WHERE name = ? AND revoked_at IS NULL "
+                    "AND (expires_at IS NULL OR expires_at > ?)",
+                    (name, stamp),
+                ).fetchone()
+                if taken is not None:
+                    raise AgentTokenNameTakenError(name)
+                cur = self._conn.execute(
+                    "INSERT INTO agent_tokens "
+                    "(name, tier, token_hash, token_prefix, created_by, created_at, expires_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (name, tier, token_hash, token_prefix, created_by, stamp, expires),
+                )
+                token_id = cur.lastrowid
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+            row = self._conn.execute(
+                "SELECT * FROM agent_tokens WHERE id = ?", (token_id,)
+            ).fetchone()
+        return _agent_token(row)
+
+    def get_agent_token_by_hash(self, token_hash: str) -> AgentToken | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM agent_tokens WHERE token_hash = ?", (token_hash,)
+            ).fetchone()
+        return None if row is None else _agent_token(row)
+
+    def get_agent_token(self, token_id: int) -> AgentToken | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM agent_tokens WHERE id = ?", (token_id,)
+            ).fetchone()
+        return None if row is None else _agent_token(row)
+
+    def list_agent_tokens(self) -> list[AgentToken]:
+        """Alle Tokens (auch widerrufene und abgelaufene), neueste zuerst."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM agent_tokens ORDER BY created_at DESC, id DESC"
+            ).fetchall()
+        return [_agent_token(r) for r in rows]
+
+    def revoke_agent_token(
+        self, token_id: int, revoked_by: str | None, now: datetime | None = None
+    ) -> bool:
+        """Widerruft ein Token mit sofortiger Wirkung. `False`, wenn es fehlt oder schon
+        widerrufen ist (der erste Widerruf bleibt erhalten)."""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE agent_tokens SET revoked_at = ?, revoked_by = ? "
+                "WHERE id = ? AND revoked_at IS NULL",
+                (_ts(now), revoked_by, token_id),
+            )
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def touch_agent_token(self, token_id: int, now: datetime | None = None) -> bool:
+        """Setzt `last_used_at`, höchstens einmal je Minute. `True`, wenn geschrieben wurde."""
+        current = now or datetime.now(UTC)
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE agent_tokens SET last_used_at = ? "
+                "WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)",
+                (_ts(current), token_id, _ts(current - timedelta(seconds=60))),
+            )
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def add_agent_call(
+        self,
+        *,
+        token_id: int,
+        actor: str,
+        tool: str,
+        outcome: str,
+        target: str | None = None,
+        message: str | None = None,
+        now: datetime | None = None,
+    ) -> None:
+        """Protokolliert einen Werkzeugaufruf. outcome: `ok`, `abgelehnt` oder `fehler`."""
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO agent_calls (token_id, actor, tool, target, outcome, message, "
+                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (token_id, actor, tool, target, outcome, message, _ts(now)),
+            )
+            self._conn.commit()
+
+    def list_agent_calls(self, limit: int = 50) -> list[AgentCall]:
+        """Die letzten `limit` Aufrufe, neueste zuerst."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM agent_calls ORDER BY created_at DESC, id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            AgentCall(
+                id=r["id"],
+                token_id=r["token_id"],
+                actor=r["actor"],
+                tool=r["tool"],
+                outcome=r["outcome"],
+                created_at=r["created_at"],
+                target=r["target"],
+                message=r["message"],
+            )
+            for r in rows
+        ]

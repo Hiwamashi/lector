@@ -17,7 +17,7 @@ Der frühere Modus `paperless` (Anmeldung mit Paperless-Konto) ist mit dem Chang
 
 Im Anmeldemodus (`oidc`) gilt die Sitzungsschicht: eigene, signierte Sitzung (Cookie `lector_session`, Zeile in `web_sessions`), Herkunftsprüfung, Zugangsschlüssel der App, Security-Header. Jede Sitzung trägt ihre Herkunft (`web_sessions.auth_source`, derzeit nur `oidc`; die Spalte bleibt für künftige Anmeldewege). Beim Start löscht Lector alle Sitzungen, deren Herkunft nicht zum aktiven Modus passt (bei `none` alle), also auch übrig gebliebene Sitzungen der Herkunft `paperless`: Ihr Cookie und ihr Zugangsschlüssel liefern danach 401.
 
-Für die Zugangsprüfung offen sind `/healthz`, `/static/`, `/api/info` und die Pfade der Plattform-Anmeldung: `GET /login`, `/login/callback`, `/api/v1/login/start`, `/api/v1/login/exchange`. `POST /login` und `POST /api/v1/login` gibt es nicht mehr: `POST /login` antwortet 405 (der Pfad gilt nur für GET), `POST /api/v1/login` ohne Sitzung mit 401 (kein offener Pfad mehr), mit Sitzung mit 404.
+Für die Zugangsprüfung offen sind `/healthz`, `/static/`, `/api/info` und die Pfade der Plattform-Anmeldung: `GET /login`, `/login/callback`, `/api/v1/login/start`, `/api/v1/login/exchange`. Ausnahme des Agenten-Zugangs: der Endpunkt `/mcp` (exakt, ohne Anhang) und die OAuth-Erkennungspfade `/.well-known/oauth-protected-resource` und `/.well-known/oauth-authorization-server` (samt Anhang). Der Endpunkt `/mcp` prüft statt der Sitzung das Agenten-Token; die Erkennungspfade antworten mit 404. Ohne Sitzung wird dabei weder umgeleitet noch eine Herkunft geprüft. Siehe [agenten-zugang/lector-mcp.md](agenten-zugang/lector-mcp.md). `POST /login` und `POST /api/v1/login` gibt es nicht mehr: `POST /login` antwortet 405 (der Pfad gilt nur für GET), `POST /api/v1/login` ohne Sitzung mit 401 (kein offener Pfad mehr), mit Sitzung mit 404.
 
 ## Anmeldungsablauf
 
@@ -224,6 +224,7 @@ Ein Konto, das bei der Plattform deaktiviert oder gelöscht wird, bleibt bis zu 
 | `app/templates/base.html` | Anmeldestatus + Abmelde-Button (im Anmeldemodus mit Sitzung). |
 | `app/oidc.py`, `app/oidc_flow.py`, `app/templates/login_weiter.html`, `app/templates/abgemeldet.html` | Plattform-Anmeldung, siehe [plattform-anmeldung.md](plattform-anmeldung.md). |
 | `app/static/app.js` | Umleitung zu `/login` bei `401`, Status-Check bei SSE-Fehler. |
+| `app/mcp/auth.py`, `app/mcp/server.py` | Token-Prüfung und Rate-Limit am Endpunkt `/mcp`, Ausnahme für `/mcp` und die Erkennungspfade in `app/auth.py` (siehe [agenten-zugang/lector-mcp.md](agenten-zugang/lector-mcp.md)) |
 
 ## Abhängigkeiten
 

@@ -90,6 +90,16 @@ Gilt nur mit `FEATURE_PAPERLESS_SYNC`. Erläuterung in [paperless-integration/za
 | `CF_DUE_DATE` | `Fällig am` | Name des Datumsfeldes für die Fälligkeit in Paperless |
 | `PAYMENT_BACKFILL_BATCH` | `50` | Rechnungen ohne Zahlart, die ein Sync-Lauf nachträglich erkennt (mindestens 1) |
 
+## Agenten-Zugang über MCP
+
+Gilt unabhängig von den Paperless- und SevDesk-Schaltern. Die Werkzeuge hängen zusätzlich an ihren Features (Übersicht in [agenten-zugang/lector-mcp.md](agenten-zugang/lector-mcp.md)).
+
+| ENV | Default | Bedeutung |
+|---|---|---|
+| `FEATURE_AGENT_MCP` | `false` | Schaltet den Endpunkt `/mcp` und die Seite „Agenten-Zugänge“ (`/agenten`) frei. Aus: `/mcp` antwortet 404. Siehe [lector-mcp.md](agenten-zugang/lector-mcp.md) |
+| `AGENT_MCP_RATE_PER_MINUTE` | `60` | Anfragen je Minute und Client-Adresse am Endpunkt. Mindestwert 1 (Feldprüfung der Einstellungen) |
+| `AGENT_MCP_RATE_BURST` | `20` | Kurzfristig erlaubte Anfragen über dem Minutenwert. Mindestwert 1 (Feldprüfung der Einstellungen) |
+
 ## Hinweise
 
 - `get_settings()` ist `lru_cache`-gecached; in Tests `get_settings.cache_clear()` aufrufen,
