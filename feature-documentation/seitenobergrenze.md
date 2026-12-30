@@ -31,7 +31,7 @@ blocked  ──[Freigeben]──→ pending (page_limit_approved = 1) → normal
 
 ## Warum ohne Rasterung gezählt wird
 
-`extract_pages` rendert jede PDF-Seite bei 200 DPI. Stünde die Prüfung erst danach, wäre
+`extract_pages` rendert jede PDF-Seite mit bis zu 200 DPI. Stünde die Prüfung erst danach, wäre
 ein 800-Seiten-Scan vollständig in den Arbeitsspeicher gerendert, bevor er angehalten wird
 — die Grenze hätte den Schaden nur von Geld auf Speicher verschoben. `count_pages` liest
 deshalb nur den Seitenbaum (PDF, über dieselbe Bibliothek wie beim Rendern) bzw. die

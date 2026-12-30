@@ -15,6 +15,7 @@ from reportlab.pdfgen import canvas
 
 from app.config import Settings
 from app.models import DocStatus
+from app.ocr import documentai
 from app.ocr.documentai import DocumentAiAdapter
 from app.pipeline import run_pipeline
 from app.repository import Repository
@@ -159,3 +160,23 @@ def test_an_empty_engine_response_is_not_reused_on_the_retry(tmp_path):
     assert len(out) == 1
     assert "Wort" in PdfReader(str(out[0])).pages[0].extract_text()
     assert "Wort" in PdfReader(str(out[0])).pages[1].extract_text()
+
+
+def test_single_page_over_size_limit_fails_at_once_without_retry(tmp_path, monkeypatch):
+    """design.md D3: ohne Anfrage, ein Versuch, `failed`, Original im Fehlerordner."""
+    monkeypatch.setattr(documentai, "DOCAI_MAX_REQUEST_BYTES", 1_000)
+    s = _settings(tmp_path)
+    repo = Repository(s.db_path)
+    doc_id, src = _hashed_doc(repo, s, pages=2)
+    engine = _EngineDouble()
+
+    run_pipeline(doc_id, repo, s, _adapter(s, engine))
+
+    doc = repo.get_document(doc_id)
+    assert engine.calls == []
+    assert doc.status == DocStatus.FAILED
+    assert doc.attempt_count == 1
+    assert "Seite 1 " in doc.error_message
+    assert "1.000" in doc.error_message
+    assert not src.exists()
+    assert (s.error_dir / "scan.pdf").exists()

@@ -3,7 +3,7 @@
 > Fortlaufend gepflegter Stand der MVP-Umsetzung (siehe `PRD_Lector.md`).
 > Legende: ✅ umgesetzt · 🚧 in Arbeit · ⬜ offen
 
-**Stand:** 2026-12-23
+**Stand:** 2026-12-30
 
 ## Getroffene Entscheidungen (vormals offene Fragen)
 
@@ -1372,3 +1372,15 @@ Hinweise:
 - Der Change ist vor der Abnahme archiviert (Entscheidung des Nutzers am 2026-12-28); die offenen Abnahmeschritte stehen nur noch hier.
 - Meldung an den Plattform-Agenten: erst, wenn Paperclip bereit ist und der Nutzer es will.
 - Betriebshinweise und offene Punkte (Verhalten von Paperclip beim Token-Präfix) stehen in `feature-documentation/agenten-zugang/lector-mcp.md`.
+
+## Fehlerbehebung: OCR-Blockgröße begrenzen (ocr-blockgroesse-begrenzen) — umgesetzt 2026-12-30, Rollout und Abnahme offen
+
+Ein gescannter Vertrag (23 Seiten, 2,7 MB) scheiterte zweimal an der Größengrenze von Document AI (41.943.040 Bytes je Anfrage). Ursache war ein zu groß angegebenes Seitenformat, das Lector mit 200 dpi hochgerechnet hat. Change: `openspec/changes/ocr-blockgroesse-begrenzen/`. Doku: `feature-documentation/bildvorverarbeitung.md`, `feature-documentation/ocr-adapter.md`.
+
+| Gruppe | Inhalt | Status |
+|---|---|---|
+| 1 | Reine Scanseiten werden nicht über ihre Bildauflösung hinaus gerendert (mindestens A4 bei 200 dpi), Renderregel im Fingerabdruck | ✅ |
+| 2 | Zu große Blöcke gehen in mehreren Anfragen an die Engine, eine zu große Einzelseite scheitert sofort mit klarer Meldung | ✅ |
+| 3 | Gesamtlauf (1825 Tests grün, ruff sauber) und lokale Probe am Vertrag: Blöcke 15,7 und 6,9 MB statt 54,9 und 24,3 MB, Ergebnis-PDF 45 MB statt 158 MB | ✅; Rollout (3.3) und Abnahme (3.4) offen |
+
+Bewahrte Blöcke aus der Zeit vor dem Update gelten nicht mehr und werden bei einem Wiederholversuch einmalig neu erkannt.

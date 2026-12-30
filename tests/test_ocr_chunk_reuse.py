@@ -8,6 +8,7 @@ from PIL import Image
 
 from app.config import Settings
 from app.models import OcrPage, OcrToken
+from app.ocr import documentai
 from app.ocr.base import SafeChunkStore
 from app.ocr.documentai import DocumentAiAdapter
 
@@ -248,3 +249,32 @@ def test_without_a_store_the_adapter_behaves_as_before():
 
     assert adapter.calls == [2, 1]
     assert [p.page_index for p in result.pages] == [0, 1, 2]
+
+
+def test_split_block_is_stored_and_reported_as_one_block(monkeypatch):
+    """Grenze so klein, dass jede Seite einzeln geht: trotzdem ein Eintrag je Block."""
+    monkeypatch.setattr(
+        documentai, "DOCAI_MAX_REQUEST_BYTES", len(documentai._pages_to_tiff(_images(1)))
+    )
+    adapter = _adapter(fail_on=2)  # erste Anfrage des zweiten Blocks
+    store = MemoryStore()
+    seen: list[tuple[int, bool]] = []
+
+    def progress(n, from_cache=False):
+        seen.append((n, from_cache))
+
+    with pytest.raises(RuntimeError):
+        adapter.process(_images(4), progress=progress, store=store)
+
+    assert adapter.calls == [1, 1, 1]
+    assert store.writes == [0]
+    assert [p.page_index for p in store.data[0]] == [0, 1]
+    assert seen == [(2, False)]
+
+    retry = _adapter()
+    seen.clear()
+    result = retry.process(_images(4), progress=progress, store=store)
+
+    assert retry.calls == [1, 1]  # nur der zweite Block, Block 0 kommt aus dem Speicher
+    assert [p.page_index for p in result.pages] == [0, 1, 2, 3]
+    assert seen == [(2, True), (4, False)]

@@ -17,7 +17,7 @@ from .fileops import copy_into, move_into
 from .fileops import file_hash as compute_file_hash
 from .models import DocStatus, EventType, PaperlessLink
 from .ocr.base import OcrAdapter, OcrPermanentError, SafeChunkStore
-from .pages import PDF_RENDER_DPI, count_pages, extract_pages
+from .pages import PDF_RENDER_DPI, PDF_RENDER_REGEL, count_pages, extract_pages
 from .paperless_link import link_configured
 from .pdfbuilder import build_sandwich_pdf
 from .preprocessing import preprocess_page
@@ -101,6 +101,7 @@ def chunk_fingerprint(file_hash: str, settings: Settings, adapter: OcrAdapter) -
         str(settings.chunk_size_pages),
         str(bool(settings.preprocess_contrast)),
         str(PDF_RENDER_DPI),
+        str(PDF_RENDER_REGEL),
         adapter.identity,
     ]
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
@@ -128,8 +129,8 @@ class _RepositoryChunkStore:
 def _handle_ocr(doc, repo: Repository, settings: Settings, adapter: OcrAdapter) -> None:
     source = Path(doc.source_path)
 
-    # Zählen, bevor gerastert wird: `extract_pages` rendert jede Seite bei 200 DPI, die
-    # Entscheidung muss davor fallen — sonst spart die Grenze Geld und kostet Speicher.
+    # Zählen, bevor gerastert wird: `extract_pages` rendert jede Seite mit bis zu
+    # 200 DPI, die Entscheidung muss davor fallen — sonst spart die Grenze Geld und kostet Speicher.
     limit = settings.max_pages_per_document
     page_count = count_pages(source, doc.doc_type)
     repo.update_document(doc.id, total_pages=page_count)
