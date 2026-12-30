@@ -25,12 +25,55 @@ from .base import (
 # Online-Process-Limit der Document-AI-Engine (siehe PRD: ≤ 15 Seiten pro Block).
 DOCAI_ONLINE_PAGE_LIMIT = 15
 
+# Größengrenze je Anfrage. Die Engine nimmt höchstens 41.943.040 Bytes je Dokument; der
+# Abstand deckt den TIFF-Overhead ab.
+DOCAI_MAX_REQUEST_BYTES = 40_000_000
+
+# Unkomprimierte Bytes je Pixel für die Schnellprüfung; jeder andere Modus zählt als 4.
+_BYTES_PER_PIXEL = {"L": 1, "RGB": 3}
+
 
 def _pages_to_tiff(pages: list[Image.Image]) -> bytes:
     buf = io.BytesIO()
     first, rest = pages[0], pages[1:]
     first.save(buf, format="TIFF", save_all=True, append_images=rest, compression="tiff_deflate")
     return buf.getvalue()
+
+
+def _raw_size(page: Image.Image) -> int:
+    return page.width * page.height * _BYTES_PER_PIXEL.get(page.mode, 4)
+
+
+def _format_bytes(size: int) -> str:
+    return f"{size:,}".replace(",", ".") + " Bytes"
+
+
+def _split_by_size(pages: list[Image.Image], page_offset: int) -> list[list[Image.Image]]:
+    """Verteilt einen Block auf Anfragen, die die Größengrenze einhalten.
+
+    Die Teile enthalten aufeinanderfolgende Seiten in der ursprünglichen Reihenfolge.
+    `page_offset` = Index der ersten Blockseite im Dokument, für die Fehlermeldung.
+    """
+    limit = DOCAI_MAX_REQUEST_BYTES
+    # Schnellprüfung: Passt der Block schon unkomprimiert, entfällt das Kodieren zum Messen.
+    if sum(_raw_size(page) for page in pages) <= limit:
+        return [pages]
+
+    parts: list[list[Image.Image]] = []
+    part_size = 0
+    for number, page in enumerate(pages, start=page_offset + 1):
+        size = len(_pages_to_tiff([page]))
+        if size > limit:
+            raise OcrPermanentError(
+                f"Seite {number} ist mit {_format_bytes(size)} zu groß für die "
+                f"Texterkennung, je Anfrage sind höchstens {_format_bytes(limit)} möglich."
+            )
+        if not parts or part_size + size > limit:
+            parts.append([])
+            part_size = 0
+        parts[-1].append(page)
+        part_size += size
+    return parts
 
 
 def _text_from_anchor(anchor, full_text: str) -> str:
@@ -144,6 +187,21 @@ class DocumentAiAdapter(OcrAdapter):
             ) from exc
         return response.document
 
+    def _recognize(self, parts: list[list[Image.Image]], page_offset: int) -> list[OcrPage]:
+        """Schickt die Teile eines Blocks nacheinander an die Engine und führt sie zusammen.
+
+        Der Seitenversatz folgt den gesendeten Seiten, nicht den beantworteten: Eine
+        verkürzte Antwort verschiebt so die übrigen Seiten nicht, und der Block bleibt zu
+        kurz, um später aus dem Zwischenspeicher verwendet zu werden. Überzählige Seiten
+        werden verworfen, damit sie keine fehlenden aufwiegen.
+        """
+        result: list[OcrPage] = []
+        for part in parts:
+            document = self._process_chunk(part)
+            result.extend(document_to_pages(document, page_offset)[: len(part)])
+            page_offset += len(part)
+        return result
+
     def process(
         self,
         pages: list[Image.Image],
@@ -166,9 +224,10 @@ class DocumentAiAdapter(OcrAdapter):
                 # der Engine, und ohne Anfrage gibt es nichts zu drosseln. Andernfalls wäre
                 # ein Wiederholversuch, der jede Seite aus dem Zwischenspeicher bedient,
                 # genauso langsam wie der ursprüngliche Lauf.
+                # Vor der ersten Anfrage aufteilen: Eine zu große Einzelseite kostet so nichts.
+                parts = _split_by_size(chunk, offset)
                 self._rate_limiter.acquire(len(chunk))
-                document = self._process_chunk(chunk)
-                chunk_pages = document_to_pages(document, offset)
+                chunk_pages = self._recognize(parts, offset)
                 result.pages.extend(chunk_pages)
                 # Ablegen, bevor der nächste Block beginnt — scheitert der, ist dieser
                 # bereits in Sicherheit.

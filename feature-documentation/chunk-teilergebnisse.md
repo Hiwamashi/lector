@@ -34,7 +34,8 @@ Fortschritt melden (mit Kennzeichen, ob aus dem Zwischenspeicher)
 | Prüfsumme des Originals | anderer Inhalt → anderes Ergebnis |
 | Blockgröße und Engine-Seitenlimit | andere Blockgrenzen → andere Seiten im Block |
 | `PREPROCESS_CONTRAST` | andere Bilder → andere Erkennung |
-| Renderauflösung | dito |
+| Renderauflösung (`PDF_RENDER_DPI`) | dito |
+| Renderregel (`PDF_RENDER_REGEL`) | andere Skalierung je Seite → andere Bilder |
 | `adapter.identity` | anderer Dienst/andere Konfiguration → anderes Ergebnis |
 
 Passt der Fingerabdruck nicht, wird der Eintrag **nicht** gelesen — und beim nächsten Lauf
@@ -45,6 +46,11 @@ Primärschlüssel `(document_id, chunk_index)`, nicht darin.
 `PREPROCESS_DESKEW` ist aus dem Fingerabdruck entfallen. Dadurch ändert sich der Fingerabdruck
 aller Blöcke. Bewahrte Blöcke aus der Zeit vor diesem Update passen danach nicht mehr und werden
 einmalig neu erkannt. Dabei entstehen für deren Seiten erneut Kosten bei Document AI.
+
+**Einmalige Invalidierung beim Update (Renderauflösung von Scanseiten):** `PDF_RENDER_REGEL` ist
+neu im Fingerabdruck (Regel siehe [bildvorverarbeitung.md](bildvorverarbeitung.md)). Bewahrte
+Blöcke aus der Zeit davor passen nicht mehr und werden bei einem Wiederholversuch einmalig neu
+erkannt, auch bei Dokumenten, deren Seitenbilder sich nicht ändern.
 
 **Die Prüfsumme wird pro Lauf neu gebildet**, nicht aus `doc.file_hash` der Datenbank
 übernommen: `_handle_ocr` hasht die Datei, die es gerade von der Platte liest

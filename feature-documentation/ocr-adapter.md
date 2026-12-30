@@ -61,9 +61,27 @@ spätere Engines (Cloud Vision, AWS Textract).
   — derselbe Pfad, den `_ensure_client` für den echten Aufruf baut. Erst diese Kombination
   identifiziert einen Prozessor eindeutig; nur der Name allein tut es nicht. Wird ohne
   Client-Erzeugung berechnet, damit die Kennung auch ohne Credentials verfügbar ist.
-- Pro Block: Seiten → mehrseitiges TIFF (in-memory) → `process_document`. Antwort wird über die
+- Pro Anfrage: Seiten → mehrseitiges TIFF (in-memory) → `process_document`. Antwort wird über die
   **reine** Funktion `document_to_pages(document, page_offset)` in `OcrPage`/`OcrToken`
-  übersetzt (duck-typed, daher ohne echte API testbar).
+  übersetzt (duck-typed, daher ohne echte API testbar). Ein Block ist in der Regel eine
+  Anfrage.
+- **Größengrenze je Anfrage:** Die Engine nimmt höchstens 41.943.040 Bytes je Dokument;
+  Lector hält `DOCAI_MAX_REQUEST_BYTES` = 40.000.000 ein (Konstante, keine Einstellung). Vor
+  der ersten Anfrage eines Blocks teilt `_split_by_size` ihn auf:
+  - Schnellprüfung: Liegen die unkomprimierten Bilddaten zusammen innerhalb der Grenze (L
+    1 Byte, RGB 3 Byte, andere Modi 4 Byte je Pixel), bleibt der Block ungeteilt und wird
+    nicht zusätzlich kodiert.
+  - Sonst wird jede Seite einzeln kodiert und gemessen; aufeinanderfolgende Seiten werden
+    zu Anfragen zusammengefasst, solange die Summe die Grenze nicht überschreitet.
+- **Aufgeteilter Block:** Er bleibt nach außen **ein** Block — eine Drosselung, ein Eintrag
+  im Zwischenspeicher (erst nach allen Anfragen), eine Fortschrittsmeldung. Scheitert eine
+  spätere Anfrage, werden auch die früheren beim Wiederholen erneut gesendet. Der
+  Seitenversatz folgt den gesendeten Seiten: Antwortet die Engine zu einem Teil verkürzt,
+  verschiebt sich nichts, und der zu kurze Block gilt nicht als Treffer. Überzählige Seiten
+  einer Antwort werden verworfen.
+- **Einzelne Seite über der Grenze:** `OcrPermanentError` mit Seitennummer im Dokument,
+  Größe und Grenze — ohne Anfrage für diesen Block; die Pipeline setzt den Vorgang sofort
+  auf `failed`. Frühere Blöcke sind dann bereits erkannt.
 - **Fehlerunterscheidung:** `InvalidArgument` (HTTP 400) wird in `OcrPermanentError`
   (`app/ocr/base.py`) übersetzt; die Pipeline wiederholt dann nicht (siehe
   [pipeline-lifecycle-retry.md](pipeline-lifecycle-retry.md)). Alle anderen Fehler werden

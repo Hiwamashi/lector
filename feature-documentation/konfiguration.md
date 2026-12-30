@@ -138,7 +138,7 @@ Der Provider-Vergleich ist **case-insensitiv**, konsistent zu `get_adapter()`
 
 ### Was bewusst nicht geprüft wird
 
-- **`CHUNK_SIZE_PAGES`:** `DocumentAiAdapter.page_limit` (`app/ocr/documentai.py:94-98`)
+- **`CHUNK_SIZE_PAGES`:** `DocumentAiAdapter.page_limit` (`app/ocr/documentai.py`)
   klemmt den Wert per `min()` auf das Engine-Limit (`DOCAI_ONLINE_PAGE_LIMIT = 15`) und
   behandelt jeden Wert **≤ 0** als „nimm das Engine-Limit". Ein Wert von `0` heißt also
   **nicht** „kein Block wird verarbeitet", und ein Wert über 15 wird **nicht** von der

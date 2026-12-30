@@ -6,9 +6,40 @@
 
 Wandelt die Eingangsdatei in eine Liste von PIL-Bildern (eine pro Seite):
 
-- **PDF:** `pypdfium2`-Rendering bei `PDF_RENDER_DPI` (200 DPI).
+- **PDF:** `pypdfium2`-Rendering bei `PDF_RENDER_DPI` (200 DPI); reine Scanseiten mit zu groß
+  angegebenem Format werden kleiner gerendert (siehe unten).
 - **TIFF:** mehrseitig via `PIL.ImageSequence`.
 - **Bild:** einseitig.
+
+### Renderauflösung je PDF-Seite (`_render_scale`)
+
+Manche Scans geben ihr Seitenformat viel zu groß an (z. B. 1239 × 1752 Pixel als 1239 × 1752 pt,
+etwa A2; auch Lectors eigene Ergebnisse sind mit 1 px = 1 pt so aufgebaut). Mit festen 200 DPI
+würden sie hochgerechnet, ohne Details zu gewinnen, und die Anfrage an die OCR-Engine würde zu
+groß.
+
+Eine **reine Scanseite** (auf der obersten Objektebene nur Bilder, höchstens unsichtbarer Text mit
+Render-Modus 3) wird deshalb nicht über die höchste Auflösung ihrer Bilder hinaus gerendert:
+
+```
+Bildauflösung = sqrt(Pixelfläche / Bildfläche in pt²)    # Pixel je Punkt
+Skalierung    = min(200 / 72, max(höchste Bildauflösung, 2339 / lange Seitenkante in pt))
+```
+
+- Die lange Kante erreicht mindestens **2339 Pixel** (`PDF_MIN_LONG_EDGE_PX`, A4 bei 200 DPI),
+  soweit 200 DPI das hergeben. Seiten bis A4 werden daher immer mit 200 DPI gerendert, ebenso
+  echte Großformate mit mindestens 200 DPI im Bild.
+- Die Bildfläche ist die Determinante der Bildmatrix. Sie stimmt auch für gedrehte und schräg
+  platzierte Bilder.
+
+**Ausnahmen (immer 200 DPI):** sichtbarer Text, Pfad (Vektorgrafik), Schattierung, Formular-Objekt
+(eigene Transformationen) oder ein unbekanntes Objekt auf der Seite; eine Anmerkung (z. B. Stempel, Freitext, Link); kein Bild; ein Bild ohne
+verwertbare Fläche oder Pixelmaße. Damit laufen auch Scans mit weißem Hintergrundrechteck oder
+Formular-Hülle wie bisher.
+
+TIFF- und Bild-Eingänge werden nicht verkleinert. Die Regel trägt eine Versionsnummer
+(`PDF_RENDER_REGEL`), die in den Chunk-Fingerabdruck eingeht und bei jeder Regeländerung erhöht
+wird (siehe [chunk-teilergebnisse.md](chunk-teilergebnisse.md)).
 
 ## Vorverarbeitung pro Seite (`preprocess_page`)
 

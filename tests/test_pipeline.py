@@ -530,6 +530,22 @@ def test_fingerprint_changes_with_every_relevant_condition(tmp_path, overrides):
     assert geaendert != vorher
 
 
+def test_fingerprint_changes_with_the_render_rule(tmp_path, monkeypatch):
+    """Eine neue Renderregel erzeugt andere Seitenbilder: bewahrte Blöcke gelten nicht mehr."""
+    from app.pipeline import chunk_fingerprint
+
+    s = _settings(tmp_path)
+    repo = Repository(s.db_path)
+    doc_id, _ = _hashed_doc(repo, s)
+    doc = repo.get_document(doc_id)
+    adapter = FakeAdapter()
+    vorher = chunk_fingerprint(doc.file_hash, s, adapter)
+
+    monkeypatch.setattr("app.pipeline.PDF_RENDER_REGEL", -1)
+
+    assert chunk_fingerprint(doc.file_hash, s, adapter) != vorher
+
+
 def test_fingerprint_changes_with_the_document_content(tmp_path):
     from app.pipeline import chunk_fingerprint
 
