@@ -16,8 +16,8 @@
 
 - [x] 3.1 Gesamtlauf: `uv run pytest -q` und `uv run ruff check app tests` grün; Eintrag in `prd/PROGRESS.md`; `graphify update .` ausgeführt.
 - [x] 3.2 Vertrag lokal ohne Google-Aufruf durch Rendern, Vorverarbeitung, `_split_by_size` und `build_sandwich_pdf` schicken. Prüfen: beide Blöcke ungeteilt und unter 20 MB, Ergebnis-PDF unter 60 MB, 23 Seiten. Die Datei bleibt außerhalb des Repositorys.
-- [ ] 3.3 Nach Freigabe durch den Nutzer: Merge, Image-Build und Rollout über Komodo. Prüfen: `/healthz` 200.
-- [ ] 3.4 Abnahme: Der Nutzer lädt den Vertrag neu hoch. Prüfen: Vorgang `done` mit 23 von 23 Seiten, Dokument in Paperless verknüpft, Volltextsuche findet ein Wort aus dem Vertrag, Seitenbild gut lesbar; Ergebnis in `prd/PROGRESS.md`.
+- [x] 3.3 Nach Freigabe durch den Nutzer: Merge, Image-Build und Rollout über Komodo. Prüfen: `/healthz` 200.
+- [x] 3.4 Abnahme: Der Nutzer lädt den Vertrag neu hoch. Prüfen: Vorgang `done` mit 23 von 23 Seiten, Dokument in Paperless verknüpft, Volltextsuche findet ein Wort aus dem Vertrag, Seitenbild gut lesbar; Ergebnis in `prd/PROGRESS.md`.
 
 ## Workflow follow-up
 

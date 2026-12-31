@@ -1373,14 +1373,16 @@ Hinweise:
 - Meldung an den Plattform-Agenten: erst, wenn Paperclip bereit ist und der Nutzer es will.
 - Betriebshinweise und offene Punkte (Verhalten von Paperclip beim Token-Präfix) stehen in `feature-documentation/agenten-zugang/lector-mcp.md`.
 
-## Fehlerbehebung: OCR-Blockgröße begrenzen (ocr-blockgroesse-begrenzen) — umgesetzt 2026-12-30, Rollout und Abnahme offen
+## Fehlerbehebung: OCR-Blockgröße begrenzen (ocr-blockgroesse-begrenzen) — im Einsatz und abgenommen 2026-12-31
 
-Ein gescannter Vertrag (23 Seiten, 2,7 MB) scheiterte zweimal an der Größengrenze von Document AI (41.943.040 Bytes je Anfrage). Ursache war ein zu groß angegebenes Seitenformat, das Lector mit 200 dpi hochgerechnet hat. Change: `openspec/changes/ocr-blockgroesse-begrenzen/`. Doku: `feature-documentation/bildvorverarbeitung.md`, `feature-documentation/ocr-adapter.md`.
+Ein gescannter Vertrag (23 Seiten, 2,7 MB) scheiterte zweimal an der Größengrenze von Document AI (41.943.040 Bytes je Anfrage). Ursache war ein zu groß angegebenes Seitenformat, das Lector mit 200 dpi hochgerechnet hat. Change archiviert: `openspec/changes/archive/2026-12-31-ocr-blockgroesse-begrenzen/`, Spezifikation `openspec/specs/ocr-veredelung/`. Doku: `feature-documentation/bildvorverarbeitung.md`, `feature-documentation/ocr-adapter.md`.
 
 | Gruppe | Inhalt | Status |
 |---|---|---|
 | 1 | Reine Scanseiten werden nicht über ihre Bildauflösung hinaus gerendert (mindestens A4 bei 200 dpi), Renderregel im Fingerabdruck | ✅ |
 | 2 | Zu große Blöcke gehen in mehreren Anfragen an die Engine, eine zu große Einzelseite scheitert sofort mit klarer Meldung | ✅ |
-| 3 | Gesamtlauf (1825 Tests grün, ruff sauber) und lokale Probe am Vertrag: Blöcke 15,7 und 6,9 MB statt 54,9 und 24,3 MB, Ergebnis-PDF 45 MB statt 158 MB | ✅; Rollout (3.3) und Abnahme (3.4) offen |
+| 3 | Gesamtlauf (1825 Tests grün, ruff sauber) und lokale Probe am Vertrag: Blöcke 15,7 und 6,9 MB statt 54,9 und 24,3 MB, Ergebnis-PDF 45 MB statt 158 MB | ✅ |
+| 3 | Rollout 2026-12-31: PR #65 (`175c993`), Pull und Deploy von `lector` über Komodo, `/healthz` 200 | ✅ |
+| 3 | Abnahme 2026-12-31 mit echtem OCR-Lauf: 23 von 23 Seiten im ersten Versuch in 27 s, in Paperless verknüpft, Volltextsuche findet Wörter aus beiden Blöcken, Seitenbilder in Stichproben gut lesbar | ✅ |
 
 Bewahrte Blöcke aus der Zeit vor dem Update gelten nicht mehr und werden bei einem Wiederholversuch einmalig neu erkannt.
